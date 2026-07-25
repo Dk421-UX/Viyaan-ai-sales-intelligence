@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ViyaanAIKnowledgeGraph",
+  "description": "Production-grade Knowledge Graph schema for Viyaan AI, supporting multi-tenant enterprise data indexing, semantic relations, confidence weights, RAG integrations, and audit logs.",
+  "type": "OBJECT",
+  "properties": {
+    "schema_version": {
+      "type": "STRING",
+      "const": "1.0.0"
+    },
+    "metadata": {
+      "type": "OBJECT",
+      "properties": {
+        "tenant_id": { "type": "STRING" },
+        "domain": { "type": "STRING" },
+        "last_updated": { "type": "STRING" },
+        "extractor_version": { "type": "STRING" }
+      },
+      "required": ["tenant_id", "domain", "last_updated"]
+    },
+    "entities": {
+      "type": "OBJECT",
+      "properties": {
+        "companies": {
+          "type": "ARRAY",
+          "items": {
+            "type": "OBJECT",
+            "properties": {
+              "id": { "type": "STRING" },
+              "name": { "type": "STRING" },
+              "legal_name": { "type": "STRING" },
+              "founded_year": { "type": "INTEGER" },
+              "website": { "type": "STRING" },
+              "logo_url": { "type": "STRING" },
+              "headquarters": { "type": "STRING" },
+              "contact_phone": { "type": "STRING" },
+              "contact_email": { "type": "STRING" },
+              "confidence_score": { "type": "NUMBER", "minimum": 0, "maximum": 1 },
+              "source_url": { "type": "STRING" }
+            },
+            "required": ["id", "name", "website"]
+          }
+        },
+        "projects": {
+          "type": "ARRAY",
+          "items": {
+            "type": "OBJECT",
+            "properties": {
+              "id": { "type": "STRING" },
+              "name": { "type": "STRING" },
+              "type": { "type": "STRING", "enum": ["Villas", "Apartments", "Plots", "Mixed Use"] },
+              "slug": { "type": "STRING" },
+              "status": { "type": "STRING", "enum": ["Ready to Move", "Under Construction", "Upcoming", "Sold Out"] },
+              "location_name": { "type": "STRING" },
+              "coordinates": {
+                "type": "OBJECT",
+                "properties": {
+                  "latitude": { "type": "NUMBER" },
+                  "longitude": { "type": "NUMBER" }
+                }
+              },
+              "description": { "type": "STRING" },
+              "highlights": { "type": "ARRAY", "items": { "type": "STRING" } },
+              "amenities": { "type": "ARRAY", "items": { "type": "STRING" } },
+              "specifications": {
+                "type": "OBJECT",
+                "additionalProperties": {
+                  "type": "OBJECT",
+                  "properties": {
+                    "title": { "type": "STRING" },
+                    "details": { "type": "STRING" }
+                  },
+                  "required": ["title", "details"]
+                }
+              },
+              "price_range": {
+                "type": "OBJECT",
+                "properties": {
+                  "min_price": { "type": "NUMBER" },
+                  "max_price": { "type": "NUMBER" },
+                  "currency": { "type": "STRING" },
+                  "text": { "type": "STRING" }
+                }
+              },
+              "rera_registration": { "type": "STRING" },
+              "possession_date": { "type": "STRING" },
+              "confidence_score": { "type": "NUMBER", "minimum": 0, "maximum": 1 },
+              "source_url": { "type": "STRING" }
+            },
+            "required": ["id", "name", "type", "status"]
+          }
+        },
+        "units": {
+          "type": "ARRAY",
+          "items": {
+            "type": "OBJECT",
+            "properties": {
+              "id": { "type": "STRING" },
+              "project_id": { "type": "STRING" },
+              "type": { "type": "STRING" },
+              "super_builtup_area_sqft": { "type": "NUMBER" },
+              "carpet_area_sqft": { "type": "NUMBER" },
+              "price": { "type": "NUMBER" },
+              "availability": { "type": "BOOLEAN" },
+              "floor_plan_url": { "type": "STRING" }
+            },
+            "required": ["id", "project_id", "type"]
+          }
+        },
+        "media": {
+          "type": "ARRAY",
+          "items": {
+            "type": "OBJECT",
+            "properties": {
+              "id": { "type": "STRING" },
+              "associated_id": { "type": "STRING" },
+              "media_type": { "type": "STRING", "enum": ["Image", "Video", "Document", "Brochure"] },
+              "url": { "type": "STRING" },
+              "caption": { "type": "STRING" }
+            },
+            "required": ["id", "associated_id", "media_type", "url"]
+          }
+        },
+        "faqs": {
+          "type": "ARRAY",
+          "items": {
+            "type": "OBJECT",
+            "properties": {
+              "id": { "type": "STRING" },
+              "associated_id": { "type": "STRING" },
+              "question": { "type": "STRING" },
+              "answer": { "type": "STRING" }
+            },
+            "required": ["id", "associated_id", "question", "answer"]
+          }
+        }
+      },
+      "required": ["companies", "projects", "units", "media", "faqs"]
+    },
+    "relationships": {
+      "type": "ARRAY",
+      "items": {
+        "type": "OBJECT",
+        "properties": {
+          "id": { "type": "STRING" },
+          "source_id": { "type": "STRING" },
+          "target_id": { "type": "STRING" },
+          "type": { "type": "STRING" },
+          "description": { "type": "STRING" },
+          "weight": { "type": "NUMBER", "minimum": 0, "maximum": 1 }
+        },
+        "required": ["id", "source_id", "target_id", "type"]
+      }
+    }
+  },
+  "required": ["schema_version", "metadata", "entities", "relationships"]
+}

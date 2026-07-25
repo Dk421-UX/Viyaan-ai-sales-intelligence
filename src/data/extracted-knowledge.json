@@ -1,0 +1,331 @@
+{
+  "schema_version": "1.0.0",
+  "metadata": {
+    "tenant_id": "tenant_nova_lifespace_001",
+    "domain": "novalifespace.in",
+    "last_updated": "2026-07-19T17:28:00Z",
+    "extractor_version": "viyaan-crawler-v2.1.0"
+  },
+  "entities": {
+    "companies": [
+      {
+        "id": "nova_lifespace",
+        "name": "Nova Lifespace",
+        "legal_name": "Nova Life Space Private Limited",
+        "founded_year": 2012,
+        "website": "https://novalifespace.in",
+        "logo_url": "https://novalifespace.in/assets/logo.png",
+        "headquarters": "#309, Bay City Centre, 2nd Floor, P.H. Road, Kilpauk, Chennai - 600010",
+        "contact_phone": "+91 44 4050 5500",
+        "contact_email": "sales@novalifespace.in",
+        "confidence_score": 0.98,
+        "source_url": "https://novalifespace.in"
+      }
+    ],
+    "projects": [
+      {
+        "id": "nova_amber",
+        "name": "Nova Amber",
+        "type": "Villas",
+        "slug": "nova-amber-villas",
+        "status": "Under Construction",
+        "location_name": "Ayanambakkam, Mogappair West Ext, Chennai",
+        "coordinates": {
+          "latitude": 13.0882,
+          "longitude": 80.1475
+        },
+        "description": "Nova Amber is an exclusive gated community of 35 luxury villas situated in Ayanambakkam, close to Apollo Hospitals. Crafted with high architectural precision and fully Vaastu compliant, it offers 2 & 3 BHK formats for modern families.",
+        "highlights": [
+          "100% Vaastu Compliant Designs",
+          "Exclusive community of only 35 premium villas",
+          "1.8 Km from Mogappair West bus depot",
+          "Close proximity to the New Apollo Hospital"
+        ],
+        "amenities": [
+          "24/7 Security",
+          "CCTV Surveillance",
+          "Intercom Facility",
+          "Blacktop Roads",
+          "Street Lighting",
+          "Potable Ground Water",
+          "Rainwater Harvesting"
+        ],
+        "specifications": {
+          "structure": {
+            "title": "Structure",
+            "details": "R.C.C. framed structure with seismic resistance design and high-quality solid block masonry."
+          },
+          "flooring": {
+            "title": "Flooring",
+            "details": "Premium 600x600mm vitrified tiles in Living, Dining, and Bedrooms. Anti-skid ceramic tiles in bathrooms."
+          },
+          "doors": {
+            "title": "Doors & Windows",
+            "details": "Teakwood main door frame with polished skin shutter. UPVC sliding windows with safety grill."
+          },
+          "electrical": {
+            "title": "Electrical Work",
+            "details": "Three-phase power supply with modular switches (Anchor Roma or equivalent) and copper wiring (Finolex/Kundhan)."
+          }
+        },
+        "price_range": {
+          "min_price": 7800000,
+          "max_price": 16700000,
+          "currency": "INR",
+          "text": "₹78 Lakhs - ₹1.67 Crores"
+        },
+        "rera_registration": "TN/02/Building/0087/2017",
+        "possession_date": "Dec 2026",
+        "confidence_score": 0.96,
+        "source_url": "https://novalifespace.in/nova-amber"
+      },
+      {
+        "id": "nova_colours",
+        "name": "Nova Colours",
+        "type": "Villas",
+        "slug": "nova-colours-villas",
+        "status": "Ready to Move",
+        "location_name": "Mogappair West, Nolambur, Chennai",
+        "coordinates": {
+          "latitude": 13.0818,
+          "longitude": 80.1601
+        },
+        "description": "Nova Colours features 40 luxurious 3 BHK independent villas inside a quiet gated community. Homebuyers get unique customization support to choose exterior and interior themes matching their preference.",
+        "highlights": [
+          "Gated community spread across 2.36 Acres",
+          "Complete exterior/interior paint customisation",
+          "Located near Ambattur Industrial Estate",
+          "Premium clubhouse & wellness facilities"
+        ],
+        "amenities": [
+          "State-of-the-art Gym",
+          "Swimming Pool",
+          "Clubhouse",
+          "Children's Play Area",
+          "Jogging Track",
+          "Hydro-pneumatic water supply",
+          "Power backup for common areas"
+        ],
+        "specifications": {
+          "structure": {
+            "title": "Structure",
+            "details": "RCC Framed structure. Solid block brick masonry walls."
+          },
+          "painting": {
+            "title": "Painting",
+            "details": "Internal walls finished with premium putty and emulsion. External walls with weather-proof exterior coat."
+          },
+          "sanitary": {
+            "title": "Sanitary & CP",
+            "details": "Kohler or Jaguar CP fittings and sanitaryware in all bathrooms."
+          }
+        },
+        "price_range": {
+          "min_price": 12300000,
+          "max_price": 15300000,
+          "currency": "INR",
+          "text": "₹1.23 - ₹1.53 Crores"
+        },
+        "rera_registration": "Exempt / Completed",
+        "possession_date": "Ready to Move",
+        "confidence_score": 0.95,
+        "source_url": "https://novalifespace.in/nova-colours"
+      },
+      {
+        "id": "nova_vasantham",
+        "name": "Nova Vasantham Avenue",
+        "type": "Plots",
+        "slug": "nova-vasantham-plots",
+        "status": "Ready to Move",
+        "location_name": "Anna Nagar Extension, Chennai",
+        "coordinates": {
+          "latitude": 13.0924,
+          "longitude": 80.1983
+        },
+        "description": "Nova Vasantham Avenue is a premium plotted gated community development. Offers 21 exclusive DTCP-approved villa plots ranging from 1,150 to 4,450 sq.ft, offering immediate build readiness in one of Chennai's premium hubs.",
+        "highlights": [
+          "21 Gated Community Villa Plots",
+          "DTCP & RERA Approved Layouts",
+          "Sizes from 1,150 to 4,450 sqft",
+          "Ready-to-build with drainage & water channels ready"
+        ],
+        "amenities": [
+          "Gated Entrance Arch",
+          "Wide Tar Roads",
+          "Avenue Trees & Landscaping",
+          "Dedicated Water Pipelines",
+          "Storm Water Drainage system"
+        ],
+        "specifications": {
+          "layout": {
+            "title": "Infrastructure",
+            "details": "Fully elevated layout with storm water channels, underground conduits, and paved walk paths."
+          }
+        },
+        "price_range": {
+          "min_price": 9500000,
+          "max_price": 28000000,
+          "currency": "INR",
+          "text": "₹95 Lakhs - ₹2.80 Crores"
+        },
+        "rera_registration": "TN/02/Layout/0114/2021",
+        "possession_date": "Ready to Move",
+        "confidence_score": 0.97,
+        "source_url": "https://novalifespace.in/nova-vasantham-avenue"
+      },
+      {
+        "id": "nova_tejas",
+        "name": "Nova Tejas",
+        "type": "Apartments",
+        "slug": "nova-tejas-apartments",
+        "status": "Ready to Move",
+        "location_name": "Arumbakkam, Chennai",
+        "coordinates": {
+          "latitude": 13.0725,
+          "longitude": 80.2098
+        },
+        "description": "Boutique apartment project in Arumbakkam offering spacious 3 BHK luxury residences. Centrally located with great access to Koyambedu Metro and commercial hubs.",
+        "highlights": [
+          "Premium 3 BHK units",
+          "Single block high-privacy community",
+          "100% Vaastu compliant flats",
+          "Covered car parking and elevator access"
+        ],
+        "amenities": [
+          "Lift / Elevator",
+          "Reserved Covered Parking",
+          "Power Backup",
+          "Security Cabin"
+        ],
+        "specifications": {
+          "flooring": {
+            "title": "Flooring",
+            "details": "Imported marble in living room, premium vitrified tiles in bedrooms."
+          }
+        },
+        "price_range": {
+          "min_price": 14000000,
+          "max_price": 18500000,
+          "currency": "INR",
+          "text": "₹1.40 - ₹1.85 Crores"
+        },
+        "rera_registration": "Completed",
+        "possession_date": "Ready to Move",
+        "confidence_score": 0.94,
+        "source_url": "https://novalifespace.in/nova-tejas"
+      }
+    ],
+    "units": [
+      {
+        "id": "amber_villa_2bhk",
+        "project_id": "nova_amber",
+        "type": "2 BHK Villa",
+        "super_builtup_area_sqft": 1450,
+        "carpet_area_sqft": 1180,
+        "price": 7800000,
+        "availability": true,
+        "floor_plan_url": "https://novalifespace.in/assets/amber-2bhk.jpg"
+      },
+      {
+        "id": "amber_villa_3bhk",
+        "project_id": "nova_amber",
+        "type": "3 BHK Villa",
+        "super_builtup_area_sqft": 2100,
+        "carpet_area_sqft": 1720,
+        "price": 12800000,
+        "availability": true,
+        "floor_plan_url": "https://novalifespace.in/assets/amber-3bhk.jpg"
+      },
+      {
+        "id": "colours_villa_3bhk",
+        "project_id": "nova_colours",
+        "type": "3 BHK Premium Villa",
+        "super_builtup_area_sqft": 2400,
+        "carpet_area_sqft": 1950,
+        "price": 14200000,
+        "availability": true,
+        "floor_plan_url": "https://novalifespace.in/assets/colours-3bhk.jpg"
+      }
+    ],
+    "media": [
+      {
+        "id": "amber_brochure",
+        "associated_id": "nova_amber",
+        "media_type": "Brochure",
+        "url": "https://novalifespace.in/downloads/amber_e_brochure.pdf",
+        "caption": "Nova Amber Digital Brochure"
+      },
+      {
+        "id": "colours_exterior",
+        "associated_id": "nova_colours",
+        "media_type": "Image",
+        "url": "https://novalifespace.in/gallery/colours-ext-1.jpg",
+        "caption": "Nova Colours Front Elevational View"
+      }
+    ],
+    "faqs": [
+      {
+        "id": "faq_vaastu",
+        "associated_id": "nova_amber",
+        "question": "Are the villas at Nova Amber Vaastu compliant?",
+        "answer": "Yes, 100% of the villas are strictly built according to traditional Vaastu principles with North and East-facing entrances available."
+      },
+      {
+        "id": "faq_possession",
+        "associated_id": "nova_amber",
+        "question": "What is the expected possession timeline for Nova Amber?",
+        "answer": "Possession is scheduled to begin in December 2026, with full handover by Q1 2027."
+      }
+    ]
+  },
+  "relationships": [
+    {
+      "id": "rel_nova_amber",
+      "source_id": "nova_lifespace",
+      "target_id": "nova_amber",
+      "type": "DEVELOPED_BY",
+      "description": "Nova Amber is designed and developed by Nova Lifespace",
+      "weight": 1.0
+    },
+    {
+      "id": "rel_nova_colours",
+      "source_id": "nova_lifespace",
+      "target_id": "nova_colours",
+      "type": "DEVELOPED_BY",
+      "description": "Nova Colours is designed and developed by Nova Lifespace",
+      "weight": 1.0
+    },
+    {
+      "id": "rel_nova_vasantham",
+      "source_id": "nova_lifespace",
+      "target_id": "nova_vasantham",
+      "type": "DEVELOPED_BY",
+      "description": "Nova Vasantham Avenue is designed and developed by Nova Lifespace",
+      "weight": 1.0
+    },
+    {
+      "id": "rel_nova_tejas",
+      "source_id": "nova_lifespace",
+      "target_id": "nova_tejas",
+      "type": "DEVELOPED_BY",
+      "description": "Nova Tejas is designed and developed by Nova Lifespace",
+      "weight": 1.0
+    },
+    {
+      "id": "rel_amber_villas",
+      "source_id": "nova_amber",
+      "target_id": "amber_villa_2bhk",
+      "type": "CONTAINS_UNIT",
+      "description": "Nova Amber contains 2 BHK Villa options",
+      "weight": 0.95
+    },
+    {
+      "id": "rel_colours_villas",
+      "source_id": "nova_colours",
+      "target_id": "colours_villa_3bhk",
+      "type": "CONTAINS_UNIT",
+      "description": "Nova Colours contains 3 BHK Villa options",
+      "weight": 0.95
+    }
+  ]
+}
