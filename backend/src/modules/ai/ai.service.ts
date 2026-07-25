@@ -110,9 +110,11 @@ export class AiService {
   }
 
   async analyzeConversation(workspaceId: string, transcript: string, context: Record<string, unknown>) {
-    const prompt = await this.promptRepository.load("conversation-analysis", "v1");
-    const user = JSON.stringify({ transcript, context });
+    const promptName = "conversation-analysis";
+    const promptVersion = "v1";
     try {
+      const prompt = await this.promptRepository.load(promptName, promptVersion);
+      const user = JSON.stringify({ transcript, context });
       const response = await this.retryPolicy.execute(() =>
         this.provider.generate({
           promptName: prompt.name,
@@ -137,8 +139,8 @@ export class AiService {
       await this.aiLogRepository.record({
         workspaceId,
         provider: this.provider.name,
-        promptName: prompt.name,
-        promptVersion: prompt.version,
+        promptName,
+        promptVersion,
         latencyMs: 0,
         status: "failure",
         metadata: { fallbackUsed: false, reason: error instanceof Error ? error.message : "unknown" }

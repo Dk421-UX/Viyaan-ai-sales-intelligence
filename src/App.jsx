@@ -36,6 +36,18 @@ function MainAppShell() {
     };
   }, []);
 
+  // Auto-logout when the backend returns 401 (expired or invalid session)
+  React.useEffect(() => {
+    const handleUnauthorized = () => {
+      handleLogout();
+    };
+    window.addEventListener('viyaan:unauthorized', handleUnauthorized);
+    return () => {
+      window.removeEventListener('viyaan:unauthorized', handleUnauthorized);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const session = getEmployeeSession();
   const loginType = sessionStorage.getItem('viyaan_login_type') || localStorage.getItem('viyaan_login_type') || 'employee';
   const isManagerMode = loginType === 'admin';

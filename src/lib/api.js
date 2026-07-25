@@ -9,9 +9,11 @@
 // Production URL  : https://viyaan-ai-sales-intelligence-1.onrender.com/api/v1
 // Development URL : http://localhost:4000/api/v1
 //
-// To override locally: set VITE_API_BASE_URL in a .env.local file.
+// To override locally: set VITE_API_URL in a .env.local file.
+// VITE_API_BASE_URL is supported for backward compatibility.
 
 const _rawApiUrl =
+  import.meta.env.VITE_API_URL ||
   import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.DEV ? 'http://localhost:4000/api/v1' : 'https://viyaan-ai-sales-intelligence-1.onrender.com/api/v1');
 
@@ -172,6 +174,13 @@ export async function apiRequest(path, options = {}) {
     // Attach status code for downstream handling
     const error = new Error(message);
     error.status = response.status;
+
+    // Notify the app shell to log the user out on session expiry.
+    // Dispatching a global event keeps every api caller clean.
+    if (response.status === 401) {
+      window.dispatchEvent(new CustomEvent('viyaan:unauthorized', { detail: { message } }));
+    }
+
     throw error;
   }
 
