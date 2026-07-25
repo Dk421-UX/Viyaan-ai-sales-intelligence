@@ -27,9 +27,15 @@ export function createApp() {
   const allowedOrigins = env.FRONTEND_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean);
   app.use(cors({
     origin(origin, callback) {
-      // Requests without an Origin header are non-browser clients such as health checks.
-      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-      return callback(new Error("Origin is not allowed by CORS"));
+      // Non-browser clients (health checks, server-to-server) have no Origin header — always allow.
+      if (!origin) return callback(null, true);
+      // Allow explicitly configured origins.
+      if (allowedOrigins.includes(origin)) return callback(null, true);
+      // Allow all Vercel preview deployment URLs (dynamic subdomains).
+      if (/\.vercel\.app$/.test(origin)) return callback(null, true);
+      // In development, allow all origins for easier local testing.
+      if (env.NODE_ENV === "development") return callback(null, true);
+      return callback(new Error(`Origin '${origin}' is not allowed by CORS`));
     },
     credentials: true
   }));

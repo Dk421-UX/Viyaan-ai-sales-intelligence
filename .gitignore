@@ -6,11 +6,17 @@ dist/
 build/
 
 # Environment Files
+# Backend secrets — never commit these
 .env
+backend/.env
+backend/.env.local
+# Local overrides — never commit these
 .env.local
 .env.development.local
 .env.production.local
 .env.test.local
+# Frontend .env.development and .env.production ARE committed intentionally.
+# They contain only public VITE_* variables (no secrets).
 
 # Logs
 logs/
