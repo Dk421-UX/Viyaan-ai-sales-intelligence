@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { API_BASE_URL, authHeaders, getEmployeeSession } from '../lib/api';
 import ProjectWorkspace from './ProjectWorkspace';
+import ProfessionalProfile from './ProfessionalProfile';
+import PerformanceDashboard from './PerformanceDashboard';
 
 const ADMIN_TABS = [
   'Overview',
@@ -27,6 +29,7 @@ function formatDate(value) {
 }
 
 function formatDisplayValue(value, fallback = '-') {
+  if (React.isValidElement(value)) return value;
   if (value === null || value === undefined || value === '') return fallback;
   if (typeof value === 'string' || typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
@@ -72,6 +75,15 @@ async function readApi(path, options = {}) {
 export default function AdminControlCenter({ onLogout }) {
   const session = useMemo(() => getEmployeeSession(), []);
   const role = session?.employee?.role || '';
+  
+  const isSystemAdmin = role === 'admin' || role === 'owner';
+  const visibleTabs = useMemo(() => {
+    if (isSystemAdmin) {
+      return ['Overview', 'Performance', 'AGM Teams', 'Employees', 'Customers', 'Conversations', 'Timeline', 'Tasks', 'Project Workspace', 'AI', 'Storage', 'System Health', 'Environment', 'Reports & Analytics', 'Audit Logs', 'Backups'];
+    }
+    return ['Overview', 'Performance', 'Employees', 'Customers', 'Conversations', 'Timeline', 'Tasks', 'Project Workspace', 'AI', 'Storage', 'System Health'];
+  }, [role, isSystemAdmin]);
+
   const [activeTab, setActiveTab] = useState('Overview');
   const [dashboard, setDashboard] = useState(null);
   const [employees, setEmployees] = useState([]);
@@ -85,6 +97,120 @@ export default function AdminControlCenter({ onLogout }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const isAdmin = role === 'admin' || role === 'manager' || role === 'owner';
+  const [profileEmployee, setProfileEmployee] = useState(null);
+
+  // AGM Teams States
+  const [teamsList, setTeamsList] = useState([]);
+  const [availableAgms, setAvailableAgms] = useState([]);
+  const [showTeamForm, setShowTeamForm] = useState(false);
+  const [editingTeam, setEditingTeam] = useState(null);
+  const [teamName, setTeamName] = useState('');
+  const [teamAgmId, setTeamAgmId] = useState('');
+  const [teamStatus, setTeamStatus] = useState('active');
+
+  // Employee Transfer States
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [transferEmployee, setTransferEmployee] = useState(null);
+  const [selectedTeamForTransfer, setSelectedTeamForTransfer] = useState('');
+
+  const loadTeams = async () => {
+    try {
+      const data = await readApi('/agm-teams');
+      setTeamsList(data || []);
+    } catch (err) {}
+  };
+
+  const loadAvailableAgms = async (excludeTeamId) => {
+    try {
+      const path = excludeTeamId ? `/agm-teams/agms/available?excludeTeamId=${excludeTeamId}` : '/agm-teams/agms/available';
+      const data = await readApi(path);
+      setAvailableAgms(data || []);
+    } catch (err) {}
+  };
+
+  const handleSaveTeam = async (e) => {
+    if (e) e.preventDefault();
+    if (!teamName.trim()) return;
+
+    setKBLoading(true);
+    setKBStatus(editingTeam ? 'Updating AGM Team...' : 'Creating AGM Team...');
+    try {
+      const payload = {
+        teamName: teamName.trim(),
+        assignedAgmUserId: teamAgmId || null,
+        status: teamStatus
+      };
+
+      if (editingTeam) {
+        await readApi(`/agm-teams/${editingTeam.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload)
+        });
+      } else {
+        await readApi('/agm-teams', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+      }
+
+      setTeamName('');
+      setTeamAgmId('');
+      setTeamStatus('active');
+      setShowTeamForm(false);
+      setEditingTeam(null);
+      await loadAll();
+    } catch (err) {
+      alert(`Save failed: ${err.message}`);
+    } finally {
+      setKBLoading(false);
+    }
+  };
+
+  const handleEditTeamClick = (team) => {
+    setEditingTeam(team);
+    setTeamName(team.teamName);
+    setTeamAgmId(team.assignedAgmUserId || '');
+    setTeamStatus(team.status);
+    loadAvailableAgms(team.id);
+    setShowTeamForm(true);
+  };
+
+  const handleCreateTeamClick = () => {
+    setEditingTeam(null);
+    setTeamName('');
+    setTeamAgmId('');
+    setTeamStatus('active');
+    loadAvailableAgms();
+    setShowTeamForm(true);
+  };
+
+  const handleOpenTransfer = (emp) => {
+    setTransferEmployee(emp);
+    setSelectedTeamForTransfer(emp.agm_team_id || emp.agmTeamId || '');
+    setShowTransferModal(true);
+  };
+
+  const handleSaveTransfer = async () => {
+    if (!transferEmployee) return;
+    setKBLoading(true);
+    setKBStatus('Transferring employee...');
+    try {
+      await readApi('/agm-teams/transfer-employee', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId: transferEmployee.id,
+          teamId: selectedTeamForTransfer || null
+        })
+      });
+      setShowTransferModal(false);
+      setTransferEmployee(null);
+      await loadAll();
+    } catch (err) {
+      alert(`Transfer failed: ${err.message}`);
+    } finally {
+      setKBLoading(false);
+    }
+  };
 
   // Project Library States
   const [projects, setProjects] = useState([]);
@@ -116,7 +242,10 @@ export default function AdminControlCenter({ onLogout }) {
     setLoading(true);
     setError('');
     try {
-      const [dash, emp, cust, conv, tsk, know, ai, audits, projs] = await Promise.all([
+      const auditsPromise = isSystemAdmin ? readApi('/admin/audit-logs') : Promise.resolve([]);
+      const teamsPromise = isSystemAdmin ? readApi('/agm-teams') : Promise.resolve([]);
+
+      const [dash, emp, cust, conv, tsk, know, ai, audits, projs, tms] = await Promise.all([
         readApi('/admin/dashboard'),
         readApi(`/admin/employees?search=${encodeURIComponent(query)}`),
         readApi(`/admin/customers?search=${encodeURIComponent(query)}`),
@@ -124,8 +253,9 @@ export default function AdminControlCenter({ onLogout }) {
         readApi('/tasks'),
         readApi(`/knowledge/documents?status=all&search=${encodeURIComponent(query)}&pageSize=50`),
         readApi('/admin/ai/status'),
-        readApi('/admin/audit-logs'),
-        readApi('/projects')
+        auditsPromise,
+        readApi('/projects'),
+        teamsPromise
       ]);
       setDashboard(dash);
       setEmployees(emp);
@@ -136,6 +266,7 @@ export default function AdminControlCenter({ onLogout }) {
       setAiStatus(ai);
       setAuditLogs(audits);
       setProjects(projs || []);
+      setTeamsList(tms || []);
     } catch (err) {
       setError(err.message || 'Admin data failed to load');
     } finally {
@@ -432,6 +563,18 @@ export default function AdminControlCenter({ onLogout }) {
     );
   }
 
+  if (profileEmployee) {
+    return (
+      <ProfessionalProfile
+        mode="admin"
+        employeeId={profileEmployee.id}
+        employeeName={profileEmployee.full_name}
+        onCancel={() => setProfileEmployee(null)}
+        onComplete={loadAll}
+      />
+    );
+  }
+
   return (
     <div style={pageStyle}>
       <section style={headerStyle}>
@@ -453,7 +596,7 @@ export default function AdminControlCenter({ onLogout }) {
       {error && <div style={errorStyle}>{error}</div>}
 
       <nav style={tabBarStyle}>
-        {ADMIN_TABS.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button key={tab} onClick={() => setActiveTab(tab)} style={{
             ...tabStyle,
             background: activeTab === tab ? 'var(--text-primary)' : 'var(--bg-surface-elevated)',
@@ -461,6 +604,10 @@ export default function AdminControlCenter({ onLogout }) {
           }}>{tab}</button>
         ))}
       </nav>
+
+      {activeTab === 'Performance' && (
+        <PerformanceDashboard />
+      )}
 
       {activeTab === 'Overview' && dashboard && (
         <>
@@ -495,12 +642,21 @@ export default function AdminControlCenter({ onLogout }) {
             id: employee.id,
             name: employee.full_name,
             email: employee.email,
+            agmTeam: employee.agmTeamName || 'Not Assigned',
             status: employee.status,
             conversations: employee.metrics?.conversations ?? 0,
             tasks: employee.metrics?.tasks ?? 0,
             lastSessionAt: formatDate(employee.lastSessionAt),
-            action: <button style={tinyButtonStyle} onClick={() => disableEmployee(employee.id)}>Disable</button>
-          }))} columns={['name', 'email', 'status', 'conversations', 'tasks', 'lastSessionAt', 'action']} />
+            action: (
+              <div style={actionGroupStyle}>
+                <button style={tinyButtonStyle} onClick={() => setProfileEmployee(employee)}>Profile</button>
+                {isSystemAdmin && (
+                  <button style={tinyButtonStyle} onClick={() => handleOpenTransfer(employee)}>Assign Team</button>
+                )}
+                <button style={tinyButtonStyle} onClick={() => disableEmployee(employee.id)}>Disable</button>
+              </div>
+            )
+          }))} columns={['name', 'email', 'agmTeam', 'status', 'conversations', 'tasks', 'lastSessionAt', 'action']} />
         </section>
       )}
 
@@ -1083,6 +1239,85 @@ export default function AdminControlCenter({ onLogout }) {
           </div>
         </section>
       )}
+
+      {activeTab === 'AGM Teams' && isSystemAdmin && (
+        <section className="content-card" style={panelStyle}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h2 style={sectionTitleStyle}>AGM Teams Master</h2>
+            <button onClick={handleCreateTeamClick} style={tinyButtonStyle}>+ Create Team</button>
+          </div>
+
+          {showTeamForm && (
+            <form onSubmit={handleSaveTeam} style={formStyle}>
+              <h3 style={sectionTitleStyle}>{editingTeam ? 'Edit AGM Team' : 'Create AGM Team'}</h3>
+              <label style={labelStyle}>
+                Team Name
+                <input value={teamName} onChange={e => setTeamName(e.target.value)} placeholder="e.g. Suresh Team" style={inputStyle} required />
+              </label>
+              <label style={labelStyle}>
+                Assigned AGM (Manager)
+                <select value={teamAgmId} onChange={e => setTeamAgmId(e.target.value)} style={selectStyle}>
+                  <option value="">No AGM Assigned</option>
+                  {editingTeam && editingTeam.agm && (
+                    <option value={editingTeam.agm.id}>{editingTeam.agm.full_name} (Current)</option>
+                  )}
+                  {availableAgms.map(agm => (
+                    <option key={agm.id} value={agm.id}>{agm.full_name} ({agm.employee_code || agm.id})</option>
+                  ))}
+                </select>
+              </label>
+              <label style={labelStyle}>
+                Status
+                <select value={teamStatus} onChange={e => setTeamStatus(e.target.value)} style={selectStyle}>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </label>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+                <button type="button" onClick={() => setShowTeamForm(false)} style={secondaryButtonStyle}>Cancel</button>
+                <button type="submit" style={primaryButtonStyle}>Save Team</button>
+              </div>
+            </form>
+          )}
+
+          <Rows rows={teamsList.map(team => ({
+            id: team.id,
+            teamName: team.teamName,
+            status: team.status,
+            agm: team.agm ? `${team.agm.full_name} (${team.agm.employee_code || 'No Code'})` : 'Unassigned',
+            members: team.memberCount ?? 0,
+            action: (
+              <button style={tinyButtonStyle} onClick={() => handleEditTeamClick(team)}>Edit</button>
+            )
+          }))} columns={['teamName', 'status', 'agm', 'members', 'action']} />
+        </section>
+      )}
+
+      {showTransferModal && transferEmployee && (
+        <div style={dialogBackdropStyle} role="presentation">
+          <div className="content-card" style={dialogStyle} role="dialog" aria-modal="true">
+            <span style={eyebrowStyle}>Transfer Employee</span>
+            <h2 style={sectionTitleStyle}>Assign AGM Team</h2>
+            <p style={bodyStyle}>Select the team to assign <strong>{transferEmployee.full_name || transferEmployee.name}</strong> to:</p>
+            
+            <select 
+              value={selectedTeamForTransfer} 
+              onChange={e => setSelectedTeamForTransfer(e.target.value)} 
+              style={{ ...selectStyle, marginTop: 8 }}
+            >
+              <option value="">No Team Assigned</option>
+              {teamsList.map(team => (
+                <option key={team.id} value={team.id}>{team.teamName}</option>
+              ))}
+            </select>
+
+            <div style={dialogActionsStyle}>
+              <button type="button" onClick={() => { setShowTransferModal(false); setTransferEmployee(null); }} style={secondaryButtonStyle}>Cancel</button>
+              <button type="button" onClick={handleSaveTransfer} style={primaryButtonStyle}>Confirm Assignment</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1199,3 +1434,9 @@ const signOutButtonStyle = {
   background: 'var(--accent-primary-alpha)',
   color: 'var(--accent-primary)'
 };
+
+const selectStyle = { ...inputStyle, appearance: 'auto' };
+const dialogBackdropStyle = { position: 'fixed', inset: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--sp-4)', background: 'color-mix(in srgb, var(--bg-app) 82%, transparent)' };
+const dialogStyle = { width: 'min(100%, 420px)', background: 'var(--bg-surface)', display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' };
+const dialogActionsStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 'var(--sp-2)', marginTop: 'var(--sp-2)' };
+const eyebrowStyle = { fontSize: 10, fontWeight: 800, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: 0 };

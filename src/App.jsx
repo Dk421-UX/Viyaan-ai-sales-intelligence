@@ -11,8 +11,12 @@ import ConversationPage from './views/ConversationPage';
 import CustomerPage from './views/CustomerPage';
 import CustomerDirectory from './views/CustomerDirectory';
 import TaskDirectory from './views/TaskDirectory';
+import ProfessionalProfile from './views/ProfessionalProfile';
+import PerformanceDashboard from './views/PerformanceDashboard';
+import EmployeeTeamSelection from './components/EmployeeTeamSelection';
+import AgmWorkspace from './views/AgmWorkspace';
 import { ViyaanLogo, NovaLogo } from './components/Logos';
-import { clearEmployeeSession, getEmployeeSession } from './lib/api';
+import { apiRequest, clearEmployeeSession, getEmployeeSession } from './lib/api';
 import './styles/design-tokens.css';
 
 function MainAppShell() {
@@ -51,10 +55,16 @@ function MainAppShell() {
   const session = getEmployeeSession();
   const loginType = sessionStorage.getItem('viyaan_login_type') || localStorage.getItem('viyaan_login_type') || 'employee';
   const isManagerMode = loginType === 'admin';
+  const isAgmMode = loginType === 'manager';
+  const [profileStatusLoading, setProfileStatusLoading] = useState(false);
+  const [professionalProfileCompleted, setProfessionalProfileCompleted] = useState(true);
+  const [agmTeamAssigned, setAgmTeamAssigned] = useState(true);
 
   // Navigation states: 'home' | 'timeline' | 'search' | 'settings' | 'admin' | 'new-analysis' | 'customer-profile'
   const [activeTab, setActiveTab] = useState(() => {
-    return isManagerMode ? 'admin' : 'home';
+    if (isManagerMode) return 'admin';
+    if (isAgmMode) return 'agm';
+    return 'home';
   });
   
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
@@ -63,10 +73,45 @@ function MainAppShell() {
   const handleLoginSuccess = () => {
     setIsLoggedIn(true);
     const updatedLoginType = sessionStorage.getItem('viyaan_login_type') || localStorage.getItem('viyaan_login_type') || 'employee';
-    setActiveTab(updatedLoginType === 'admin' ? 'admin' : 'home');
+    if (updatedLoginType === 'admin') {
+      setActiveTab('admin');
+    } else if (updatedLoginType === 'manager') {
+      setActiveTab('agm');
+    } else {
+      setActiveTab('home');
+    }
     setAdminRouteActive(window.location.pathname === '/admin' || window.location.hash === '#/admin');
     window.dispatchEvent(new Event('viyaan:login'));
   };
+
+  React.useEffect(() => {
+    if (!isLoggedIn || isManagerMode || isAgmMode) {
+      setProfessionalProfileCompleted(true);
+      setAgmTeamAssigned(true);
+      return;
+    }
+    let active = true;
+    setProfileStatusLoading(true);
+    apiRequest('/professional-profile/status')
+      .then((status) => {
+        if (active) {
+          setProfessionalProfileCompleted(Boolean(status?.professionalProfileCompleted));
+          setAgmTeamAssigned(Boolean(status?.agmTeamId));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setProfessionalProfileCompleted(true);
+          setAgmTeamAssigned(true);
+        }
+      })
+      .finally(() => {
+        if (active) setProfileStatusLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isLoggedIn, isManagerMode]);
 
   const handleLogout = () => {
     clearEmployeeSession();
@@ -88,9 +133,55 @@ function MainAppShell() {
     );
   }
 
+  if (!isManagerMode && profileStatusLoading) {
+    return (
+      <div className="app-viewport animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
+        <main className="scroll-y" style={{ flex: 1, padding: 'var(--sp-5)', background: 'var(--bg-app)' }}>
+          <div className="content-card" style={{ background: 'var(--bg-surface)' }}>
+            <h1 style={{ fontSize: 'var(--fs-sm)', fontWeight: 800, color: 'var(--text-primary)' }}>Professional Profile</h1>
+            <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', marginTop: 4 }}>Checking profile status...</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!isManagerMode && !professionalProfileCompleted) {
+    return (
+      <div className="app-viewport animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
+        <main className="scroll-y" style={{ flex: 1, padding: 'var(--sp-5)', background: 'var(--bg-app)' }}>
+          <ProfessionalProfile
+            mode="onboarding"
+            onComplete={() => {
+              setProfessionalProfileCompleted(true);
+            }}
+          />
+        </main>
+      </div>
+    );
+  }
+
+  if (!isManagerMode && !agmTeamAssigned) {
+    return (
+      <div className="app-viewport animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
+        <main className="scroll-y" style={{ flex: 1, padding: 'var(--sp-5)', background: 'var(--bg-app)' }}>
+          <EmployeeTeamSelection
+            onComplete={() => {
+              setAgmTeamAssigned(true);
+              setActiveTab('home');
+            }}
+          />
+        </main>
+      </div>
+    );
+  }
+
   const renderContent = () => {
     if (isManagerMode) {
       return <AdminControlCenter onLogout={handleLogout} />;
+    }
+    if (isAgmMode) {
+      return <AgmWorkspace onLogout={handleLogout} />;
     }
 
     switch (activeTab) {
@@ -149,16 +240,20 @@ function MainAppShell() {
       case 'timeline':
         return <ConversationTimeline />;
       case 'settings':
-        return <Settings onLogout={handleLogout} />;
+        return <Settings onLogout={handleLogout} onOpenProfessionalProfile={() => setActiveTab('professional-profile')} />;
+      case 'professional-profile':
+        return <ProfessionalProfile onCancel={() => setActiveTab('settings')} />;
+      case 'performance':
+        return <PerformanceDashboard />;
       default:
         return <HomeWorkspace />;
     }
   };
 
   return (
-    <div className="app-viewport animate-fade-in" style={{ display: 'flex', flexDirection: 'column' }}>
+    <div className={`app-viewport animate-fade-in ${isAgmMode ? 'agm-mode' : ''}`} style={{ display: 'flex', flexDirection: 'column' }}>
       {/* Top Header - Unified Branding Hierarchy */}
-      <header style={{
+      <header className="app-header" style={{
         padding: 'var(--sp-4) var(--sp-4)',
         borderBottom: '1px solid var(--border-subtle)',
         background: 'var(--bg-surface)',
@@ -217,7 +312,7 @@ function MainAppShell() {
       </main>
 
       {/* Bottom Navigation Tabs - Only for standard employees */}
-      {!isManagerMode && (
+      {!isManagerMode && !isAgmMode && (
         <nav className="bottom-nav" style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center', height: '64px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
           <button 
             onClick={() => {
@@ -266,7 +361,7 @@ function MainAppShell() {
               <line x1="12" y1="8" x2="12" y2="16"></line>
               <line x1="8" y1="12" x2="16" y2="12"></line>
             </svg>
-            <span style={{ fontSize: '9px', fontWeight: 700 }}>New Interaction</span>
+            <span style={{ fontSize: '9px', fontWeight: 700 }}>Activity</span>
           </button>
 
           <button 
@@ -291,6 +386,19 @@ function MainAppShell() {
               <polyline points="12 6 12 12 16 14"></polyline>
             </svg>
             <span style={{ fontSize: '9px', fontWeight: 700 }}>Timeline</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('performance')}
+            className={`nav-tab ${activeTab === 'performance' ? 'active' : ''}`}
+            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', background: 'transparent', border: 'none', cursor: 'pointer', color: activeTab === 'performance' ? 'var(--text-primary)' : 'var(--text-tertiary)' }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <line x1="18" y1="20" x2="18" y2="10"></line>
+              <line x1="12" y1="20" x2="12" y2="4"></line>
+              <line x1="6" y1="20" x2="6" y2="14"></line>
+            </svg>
+            <span style={{ fontSize: '9px', fontWeight: 700 }}>Performance</span>
           </button>
 
           <button 

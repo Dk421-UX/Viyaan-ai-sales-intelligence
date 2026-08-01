@@ -130,6 +130,7 @@ export function clearEmployeeSession() {
  */
 export async function apiRequest(path, options = {}) {
   const url = `${API_BASE_URL}${path}`;
+  const { returnEnvelope = false, signal: callerSignal, ...fetchOptions } = options;
 
   // Merge auth headers, but allow callers to override Content-Type (e.g. for FormData)
   const baseHeaders = authHeaders();
@@ -139,23 +140,36 @@ export async function apiRequest(path, options = {}) {
   const mergedHeaders = { ...baseHeaders, ...(options.headers || {}) };
 
   let response;
+  let timeoutId;
+  let abortRequest;
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30_000);
+    timeoutId = setTimeout(() => controller.abort(), 30_000);
+    abortRequest = () => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener('abort', abortRequest, { once: true });
+    }
 
     response = await fetch(url, {
-      ...options,
+      ...fetchOptions,
       headers: mergedHeaders,
       signal: controller.signal
     });
-
-    clearTimeout(timeoutId);
   } catch (err) {
     if (err && err.name === 'AbortError') {
-      throw new Error('Request timed out. Please try again.');
+      const error = new Error(callerSignal?.aborted ? 'Request cancelled.' : 'Request timed out. Please try again.');
+      error.status = 408;
+      error.cancelled = Boolean(callerSignal?.aborted);
+      throw error;
     }
     // Network error (e.g. backend offline, ERR_CONNECTION_REFUSED)
-    throw new Error('Unable to reach the server. Please check your internet connection.');
+    const error = new Error('Unable to reach the server. Please check your internet connection.');
+    error.status = 0;
+    throw error;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (callerSignal && abortRequest) callerSignal.removeEventListener('abort', abortRequest);
   }
 
   let json;
@@ -171,9 +185,11 @@ export async function apiRequest(path, options = {}) {
       json?.message ||
       `Request failed with status ${response.status}`;
 
-    // Attach status code for downstream handling
+    // Attach status code, error code, and details for downstream handling
     const error = new Error(message);
     error.status = response.status;
+    error.code = json?.error?.code || null;
+    error.details = json?.error?.details || null;
 
     // Notify the app shell to log the user out on session expiry.
     // Dispatching a global event keeps every api caller clean.
@@ -183,6 +199,8 @@ export async function apiRequest(path, options = {}) {
 
     throw error;
   }
+
+  if (returnEnvelope) return json;
 
   // Return the `data` envelope if present, otherwise the whole body
   return json.data !== undefined ? json.data : json;

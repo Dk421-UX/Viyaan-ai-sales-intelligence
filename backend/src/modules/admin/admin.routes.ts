@@ -24,15 +24,15 @@ const employeeUpdateSchema = z.object({
 export const adminRouter = Router();
 const controller = new AdminController();
 
-adminRouter.use(authenticate, requireWorkspace, requireMinimumRole("admin"));
+adminRouter.use(authenticate, requireWorkspace, requireMinimumRole("manager"));
 
 adminRouter.get("/dashboard", asyncHandler(controller.dashboard));
 adminRouter.get("/employees", asyncHandler(controller.employees));
-adminRouter.patch("/employees/:employeeId", validate({ params: idParam, body: employeeUpdateSchema }), asyncHandler(controller.updateEmployee));
-adminRouter.delete("/employees/:employeeId", validate({ params: idParam }), asyncHandler(controller.deleteEmployee));
+adminRouter.patch("/employees/:employeeId", requireMinimumRole("admin"), validate({ params: idParam, body: employeeUpdateSchema }), asyncHandler(controller.updateEmployee));
+adminRouter.delete("/employees/:employeeId", requireMinimumRole("admin"), validate({ params: idParam }), asyncHandler(controller.deleteEmployee));
 adminRouter.get("/customers", asyncHandler(controller.customers));
-adminRouter.delete("/customers/:customerId", validate({ params: idParam }), asyncHandler(controller.deleteCustomer));
+adminRouter.delete("/customers/:customerId", requireMinimumRole("admin"), validate({ params: idParam }), asyncHandler(controller.deleteCustomer));
 adminRouter.get("/conversations", asyncHandler(controller.conversations));
-adminRouter.delete("/conversations/:conversationId", validate({ params: idParam }), asyncHandler(controller.deleteConversation));
+adminRouter.delete("/conversations/:conversationId", requireMinimumRole("admin"), validate({ params: idParam }), asyncHandler(controller.deleteConversation));
 adminRouter.get("/ai/status", asyncHandler(controller.aiStatus));
-adminRouter.get("/audit-logs", asyncHandler(controller.auditLogs));
+adminRouter.get("/audit-logs", requireMinimumRole("admin"), asyncHandler(controller.auditLogs));

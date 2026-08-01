@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { getEmployeeSession } from '../lib/api';
 
-export default function Settings({ onLogout }) {
+export default function Settings({ onLogout, onOpenProfessionalProfile }) {
   const { theme, toggleTheme } = useTheme();
   const session = useMemo(() => getEmployeeSession(), []);
   const employee = session?.employee || {
@@ -49,6 +49,14 @@ export default function Settings({ onLogout }) {
           <p style={settingTitleStyle}>Auto-detect English, Tamil, Tanglish, and mixed speech</p>
         </div>
         <span style={onBadgeStyle}>ON</span>
+      </div>
+
+      <div className="content-card" style={settingRowStyle}>
+        <div>
+          <span style={eyebrowStyle}>Professional Profile</span>
+          <p style={settingTitleStyle}>Update your professional sales profile</p>
+        </div>
+        <button onClick={onOpenProfessionalProfile} style={secondaryButtonStyle}>Edit</button>
       </div>
 
       <button onClick={onLogout} style={signOutButtonStyle}>Sign Out of Session</button>

@@ -1,0 +1,715 @@
+import { AgmWorkspaceRepository } from "./agm-workspace.repository.js";
+import { ForbiddenError, NotFoundError } from "../../utils/errors.js";
+import { supabaseAdmin } from "../../config/supabase.js";
+import { AiService } from "../ai/ai.service.js";
+
+function getWeekStartEnd(dateStr: string) {
+  const d = new Date(dateStr);
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(d.setDate(diff));
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return {
+    start: monday.toISOString().split("T")[0]!,
+    end: sunday.toISOString().split("T")[0]!
+  };
+}
+
+function getMonthStartEnd(dateStr: string) {
+  const d = new Date(dateStr);
+  const start = new Date(d.getFullYear(), d.getMonth(), 1);
+  const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+  return {
+    start: start.toISOString().split("T")[0]!,
+    end: end.toISOString().split("T")[0]!
+  };
+}
+
+function fallbackDashboardInsights(stats: {
+  targetAchievement: number;
+  pendingEntriesCount: number;
+  weeklyAverageScore: number;
+  topPerformer: string;
+}) {
+  const insights = [
+    `Revenue target achievement is currently at ${stats.targetAchievement}%.`,
+    `${stats.pendingEntriesCount} team members have pending daily submissions today.`,
+    `Team average performance is at ${stats.weeklyAverageScore}% this week.`
+  ];
+  if (stats.topPerformer) {
+    insights.push(`Top performer is ${stats.topPerformer} for the current month.`);
+  }
+  return insights;
+}
+
+export class AgmWorkspaceService {
+  constructor(
+    private readonly repository = new AgmWorkspaceRepository(),
+    private readonly aiService = new AiService()
+  ) {}
+
+  async getDashboardSummary(workspaceId: string, agmEmployeeId: string) {
+    const team = await this.repository.getTeamByAgmId(workspaceId, agmEmployeeId);
+    if (!team) {
+      return {
+        hasTeam: false,
+        teamName: null,
+        totalTeamMembers: 0,
+        totalSalesManagers: 0,
+        completedProfiles: 0,
+        pendingProfiles: 0,
+        todayPerformance: 0,
+        weeklyPerformance: 0,
+        totalCalls: 0,
+        totalMeetings: 0,
+        totalSiteVisits: 0,
+        totalReVisits: 0,
+        totalWalkIns: 0,
+        totalDrops: 0,
+        totalRnr: 0,
+        totalBookings: 0,
+        totalFollowUps: 0,
+        targetAchievement: 0,
+        averageTeamScore: 0,
+        topPerformer: null,
+        pendingEntriesCount: 0,
+        pendingMembers: [],
+        performanceTrend: [],
+        recentActivities: [],
+        aiInsights: [],
+        recentlyUpdatedProfiles: []
+      };
+    }
+
+    const teamId = team.id;
+    const teamName = team.team_name;
+
+    // 1. Fetch team members (excluding AGM manager)
+    const { data: members, error: memErr } = await supabaseAdmin
+      .from("employees")
+      .select("id, full_name, employee_code, designation, professional_profile_completed, updated_at")
+      .eq("workspace_id", workspaceId)
+      .eq("agm_team_id", teamId)
+      .neq("id", agmEmployeeId)
+      .is("deleted_at", null);
+    
+    if (memErr) throw memErr;
+    const memberIds = (members || []).map(m => m.id);
+
+    if (memberIds.length === 0) {
+      return {
+        hasTeam: true,
+        teamId,
+        teamName,
+        totalTeamMembers: 0,
+        totalSalesManagers: 0,
+        completedProfiles: 0,
+        pendingProfiles: 0,
+        todayPerformance: 0,
+        weeklyPerformance: 0,
+        totalCalls: 0,
+        totalMeetings: 0,
+        totalSiteVisits: 0,
+        totalReVisits: 0,
+        totalWalkIns: 0,
+        totalDrops: 0,
+        totalRnr: 0,
+        totalBookings: 0,
+        totalFollowUps: 0,
+        targetAchievement: 0,
+        averageTeamScore: 0,
+        topPerformer: null,
+        pendingEntriesCount: 0,
+        pendingMembers: [],
+        performanceTrend: [],
+        recentActivities: [],
+        aiInsights: [],
+        recentlyUpdatedProfiles: []
+      };
+    }
+
+    const totalTeamMembers = memberIds.length;
+    const completedProfiles = (members || []).filter(m => m.professional_profile_completed).length;
+    const pendingProfiles = totalTeamMembers - completedProfiles;
+
+    const todayStr = new Date().toISOString().split("T")[0]!;
+    const week = getWeekStartEnd(todayStr);
+    const month = getMonthStartEnd(todayStr);
+
+    // 2. Fetch stats from database
+    // - Today's Performance (average of today's daily scores)
+    const { data: todayScores } = await supabaseAdmin
+      .from("performance_scores")
+      .select("overall_score")
+      .eq("workspace_id", workspaceId)
+      .eq("period_type", "daily")
+      .eq("period_start", todayStr)
+      .in("employee_id", memberIds);
+
+    const todayPerformance = todayScores && todayScores.length > 0
+      ? Math.round(todayScores.reduce((sum, s) => sum + Number(s.overall_score), 0) / todayScores.length * 100) / 100
+      : 0;
+
+    // - Weekly Performance (average of current week's scores)
+    const { data: weeklyScores } = await supabaseAdmin
+      .from("performance_scores")
+      .select("overall_score")
+      .eq("workspace_id", workspaceId)
+      .eq("period_type", "weekly")
+      .eq("period_start", week.start)
+      .in("employee_id", memberIds);
+
+    const weeklyPerformance = weeklyScores && weeklyScores.length > 0
+      ? Math.round(weeklyScores.reduce((sum, s) => sum + Number(s.overall_score), 0) / weeklyScores.length * 100) / 100
+      : 0;
+
+    // - Monthly Team Metrics Aggregation (for all standard metrics)
+    const { data: monthlyEntries } = await supabaseAdmin
+      .from("employee_performance")
+      .select("calls, meetings, site_visits, re_visits, walk_ins, drops, rnr, bookings, follow_ups")
+      .eq("workspace_id", workspaceId)
+      .gte("date", month.start)
+      .lte("date", month.end)
+      .in("employee_id", memberIds)
+      .is("deleted_at", null);
+
+    let totalCalls = 0;
+    let totalMeetings = 0;
+    let totalSiteVisits = 0;
+    let totalReVisits = 0;
+    let totalWalkIns = 0;
+    let totalDrops = 0;
+    let totalRnr = 0;
+    let totalBookings = 0;
+    let totalFollowUps = 0;
+
+    if (monthlyEntries) {
+      monthlyEntries.forEach(e => {
+        totalCalls += Number(e.calls || 0);
+        totalMeetings += Number(e.meetings || 0);
+        totalSiteVisits += Number(e.site_visits || 0);
+        totalReVisits += Number(e.re_visits || 0);
+        totalWalkIns += Number(e.walk_ins || 0);
+        totalDrops += Number(e.drops || 0);
+        totalRnr += Number(e.rnr || 0);
+        totalBookings += Number(e.bookings || 0);
+        totalFollowUps += Number(e.follow_ups || 0);
+      });
+    }
+
+    // - Average Team Score (average monthly score)
+    const { data: monthlyScores } = await supabaseAdmin
+      .from("performance_scores")
+      .select("employee_id, overall_score")
+      .eq("workspace_id", workspaceId)
+      .eq("period_type", "monthly")
+      .eq("period_start", month.start)
+      .in("employee_id", memberIds);
+
+    const averageTeamScore = monthlyScores && monthlyScores.length > 0
+      ? Math.round(monthlyScores.reduce((sum, s) => sum + Number(s.overall_score), 0) / monthlyScores.length * 100) / 100
+      : 0;
+
+    // - Top Performer
+    let topPerformer = null;
+    if (monthlyScores && monthlyScores.length > 0) {
+      const top = monthlyScores.reduce((prev, curr) => (Number(prev.overall_score) > Number(curr.overall_score)) ? prev : curr);
+      const topEmp = members.find(m => m.id === top.employee_id);
+      if (topEmp) {
+        topPerformer = {
+          id: topEmp.id,
+          fullName: topEmp.full_name,
+          score: Number(top.overall_score)
+        };
+      }
+    }
+
+    // - Target Achievement % (aggregate team performance against active KPIs)
+    // Load active KPIs
+    const { data: kpiList } = await supabaseAdmin
+      .from("kpi_master")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .eq("status", "active")
+      .lte("effective_date", todayStr)
+      .is("deleted_at", null);
+
+    const activeKpis = kpiList || [];
+    let sumWeight = 0;
+    let sumWeightedAchievement = 0;
+
+    // Calculate elapsed working days in the month
+    const elapsedDays = Math.max(1, new Date().getDate());
+
+    activeKpis.forEach(k => {
+      const weight = Number(k.weight || 0);
+      sumWeight += weight;
+
+      let actual = 0;
+      if (k.category === "calls") actual = totalCalls;
+      else if (k.category === "meetings") actual = totalMeetings;
+      else if (k.category === "site_visits") actual = totalSiteVisits;
+      else if (k.category === "re_visits") actual = totalReVisits;
+      else if (k.category === "walk_ins") actual = totalWalkIns;
+      else if (k.category === "drops") actual = totalDrops;
+      else if (k.category === "rnr") actual = totalRnr;
+      else if (k.category === "bookings") actual = totalBookings;
+      else if (k.category === "follow_ups") actual = totalFollowUps;
+
+      const target = Number(k.target_value || 0) * elapsedDays * totalTeamMembers;
+      const achievement = target > 0 ? Math.min(1.0, actual / target) : 1.0;
+      sumWeightedAchievement += achievement * weight;
+    });
+
+    const targetAchievement = sumWeight > 0 ? Math.round((sumWeightedAchievement / sumWeight) * 10000) / 100 : 0;
+
+    // - Pending daily entries for today
+    const { data: todaySubmissions } = await supabaseAdmin
+      .from("employee_performance")
+      .select("employee_id")
+      .eq("workspace_id", workspaceId)
+      .eq("date", todayStr)
+      .in("employee_id", memberIds)
+      .is("deleted_at", null);
+
+    const submittedIds = new Set((todaySubmissions || []).map(s => s.employee_id));
+    const pendingMembers = (members || [])
+      .filter(m => !submittedIds.has(m.id))
+      .map(m => ({ id: m.id, fullName: m.full_name, code: m.employee_code }));
+    const pendingEntriesCount = pendingMembers.length;
+
+    // - Performance Trend (average daily scores for last 7 days)
+    const trendDays = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      trendDays.push(d.toISOString().split("T")[0]!);
+    }
+
+    const { data: dailyScoresRange } = await supabaseAdmin
+      .from("performance_scores")
+      .select("period_start, overall_score")
+      .eq("workspace_id", workspaceId)
+      .eq("period_type", "daily")
+      .in("period_start", trendDays)
+      .in("employee_id", memberIds);
+
+    const performanceTrend = trendDays.map(date => {
+      const dayScores = (dailyScoresRange || []).filter(s => s.period_start === date);
+      const avg = dayScores.length > 0
+        ? Math.round(dayScores.reduce((sum, s) => sum + Number(s.overall_score), 0) / dayScores.length * 100) / 100
+        : 0;
+      return { date, score: avg };
+    });
+
+    // - Recent Activities
+    const { data: audits } = await supabaseAdmin
+      .from("performance_audit_log")
+      .select("updated_at, employee_id, reason")
+      .eq("workspace_id", workspaceId)
+      .in("employee_id", memberIds)
+      .order("updated_at", { ascending: false })
+      .limit(5);
+
+    const recentActivities = [];
+    if (audits) {
+      for (const a of audits) {
+        const emp = (members || []).find(m => m.id === a.employee_id);
+        const dateStr = new Date(a.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + " " + new Date(a.updated_at).toLocaleDateString();
+        recentActivities.push({
+          message: `${emp?.full_name || "Manager"}'s performance entry was edited (Reason: ${a.reason})`,
+          timestamp: a.updated_at,
+          timeStr: dateStr
+        });
+      }
+    }
+
+    if (recentActivities.length === 0) {
+      const { data: recentSubmissions } = await supabaseAdmin
+        .from("employee_performance")
+        .select("created_at, employee_id, date")
+        .eq("workspace_id", workspaceId)
+        .in("employee_id", memberIds)
+        .order("created_at", { ascending: false })
+        .limit(5);
+
+      if (recentSubmissions) {
+        recentSubmissions.forEach(sub => {
+          const emp = (members || []).find(m => m.id === sub.employee_id);
+          const dateStr = new Date(sub.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + " " + new Date(sub.created_at).toLocaleDateString();
+          recentActivities.push({
+            message: `${emp?.full_name || "Manager"} submitted daily performance for ${sub.date}`,
+            timestamp: sub.created_at,
+            timeStr: dateStr
+          });
+        });
+      }
+    }
+
+    // - Recently Updated Profiles
+    const recentlyUpdatedRaw = await this.repository.getRecentlyUpdatedProfiles(workspaceId, teamId, 5, agmEmployeeId);
+    
+    const recentlyUpdated = await Promise.all(
+      recentlyUpdatedRaw.map(async (emp: any) => {
+        const profile = emp.professional_profiles?.[0] || null;
+        let lastUpdatedBy = "N/A";
+        let lastUpdatedAt = emp.updated_at;
+
+        if (profile) {
+          lastUpdatedAt = profile.updated_at || emp.updated_at;
+          const updaterUuid = profile.updated_by;
+          if (updaterUuid) {
+            const { data: updaterEmp } = await supabaseAdmin
+              .from("employees")
+              .select("full_name")
+              .eq("workspace_id", workspaceId)
+              .eq("id", updaterUuid)
+              .maybeSingle();
+            
+            if (updaterEmp?.full_name) {
+              lastUpdatedBy = updaterEmp.full_name;
+            } else {
+              const { data: updaterAdmin } = await supabaseAdmin
+                .from("administrators")
+                .select("username")
+                .eq("id", updaterUuid)
+                .maybeSingle();
+              if (updaterAdmin?.username) {
+                lastUpdatedBy = `Admin (${updaterAdmin.username})`;
+              }
+            }
+          }
+        }
+
+        return {
+          id: emp.id,
+          fullName: emp.full_name,
+          employeeCode: emp.employee_code,
+          designation: emp.designation,
+          professionalProfileCompleted: emp.professional_profile_completed,
+          lastUpdatedAt,
+          lastUpdatedBy
+        };
+      })
+    );
+
+    // 3. Generate AI insights from dashboard summary stats.
+    // Dashboard metrics are business-critical; AI insights are helpful but non-blocking.
+    const insightStats = {
+      teamName,
+      totalTeamMembers,
+      completedProfiles,
+      pendingProfiles,
+      todayAverageScore: todayPerformance,
+      weeklyAverageScore: weeklyPerformance,
+      totalCalls,
+      totalMeetings,
+      totalSiteVisits,
+      totalReVisits,
+      totalWalkIns,
+      totalDrops,
+      totalRnr,
+      totalBookings,
+      totalFollowUps,
+      targetAchievement,
+      topPerformer: topPerformer ? topPerformer.fullName : "",
+      pendingEntriesCount,
+      pendingMembersList: pendingMembers.map(pm => pm.fullName)
+    };
+    const aiInsights = await this.aiService
+      .generateDashboardInsights(workspaceId, insightStats)
+      .catch(() => fallbackDashboardInsights(insightStats));
+
+    return {
+      hasTeam: true,
+      teamId,
+      teamName,
+      totalTeamMembers,
+      totalSalesManagers: totalTeamMembers,
+      completedProfiles,
+      pendingProfiles,
+      todayPerformance,
+      weeklyPerformance,
+      totalCalls,
+      totalMeetings,
+      totalSiteVisits,
+      totalReVisits,
+      totalWalkIns,
+      totalDrops,
+      totalRnr,
+      totalBookings,
+      totalFollowUps,
+      targetAchievement,
+      averageTeamScore,
+      topPerformer,
+      pendingEntriesCount,
+      pendingMembers,
+      performanceTrend,
+      recentActivities,
+      aiInsights,
+      recentlyUpdatedProfiles: recentlyUpdated
+    };
+  }
+
+
+  async getTeamMembers(
+    workspaceId: string,
+    agmEmployeeId: string,
+    query: {
+      page: number;
+      limit: number;
+      search?: string | undefined;
+      profileStatus: "all" | "completed" | "pending";
+      sortBy: "full_name" | "employee_code" | "updated_at";
+      sortOrder: "asc" | "desc";
+    }
+  ) {
+    const team = await this.repository.getTeamByAgmId(workspaceId, agmEmployeeId);
+    if (!team) {
+      return { items: [], total: 0 };
+    }
+
+    const { items, total } = await this.repository.listTeamMembers(workspaceId, team.id, query, agmEmployeeId);
+    
+    const formattedItems = items.map((emp: any) => ({
+      id: emp.id,
+      fullName: emp.full_name,
+      employeeCode: emp.employee_code,
+      designation: emp.designation,
+      status: emp.status,
+      professionalProfileCompleted: emp.professional_profile_completed,
+      lastUpdatedAt: emp.updated_at,
+      assignedTeam: team.team_name
+    }));
+
+    return {
+      items: formattedItems,
+      total
+    };
+  }
+
+  async getEmployeeProfile(workspaceId: string, agmEmployeeId: string, requestedEmployeeId: string) {
+    const team = await this.repository.getTeamByAgmId(workspaceId, agmEmployeeId);
+    if (!team) {
+      throw new ForbiddenError("Access denied: You do not manage any team.");
+    }
+
+    const { data: employee, error: empErr } = await supabaseAdmin
+      .from("employees")
+      .select("id, agm_team_id, full_name, employee_code, designation, department, branch")
+      .eq("workspace_id", workspaceId)
+      .eq("id", requestedEmployeeId)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (empErr || !employee) {
+      throw new NotFoundError("Employee");
+    }
+
+    if (employee.agm_team_id !== team.id) {
+      throw new ForbiddenError("Access denied: This employee is not in your team.");
+    }
+
+    const { data: profileRecord, error: profileErr } = await supabaseAdmin
+      .from("professional_profiles")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .eq("employee_id", requestedEmployeeId)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (profileErr) {
+      throw profileErr;
+    }
+
+    if (!profileRecord) {
+      return {
+        employee: {
+          id: employee.id,
+          fullName: employee.full_name,
+          employeeCode: employee.employee_code,
+          designation: employee.designation,
+          department: employee.department,
+          branch: employee.branch
+        },
+        profile: null
+      };
+    }
+
+    let updatedByName = "N/A";
+    if (profileRecord.updated_by) {
+      const { data: updaterEmp } = await supabaseAdmin
+        .from("employees")
+        .select("full_name")
+        .eq("workspace_id", workspaceId)
+        .eq("id", profileRecord.updated_by)
+        .maybeSingle();
+      if (updaterEmp?.full_name) {
+        updatedByName = updaterEmp.full_name;
+      } else {
+        const { data: updaterAdmin } = await supabaseAdmin
+          .from("administrators")
+          .select("username")
+          .eq("id", profileRecord.updated_by)
+          .maybeSingle();
+        if (updaterAdmin?.username) {
+          updatedByName = `Admin (${updaterAdmin.username})`;
+        }
+      }
+    }
+
+    return {
+      employee: {
+        id: employee.id,
+        fullName: employee.full_name,
+        employeeCode: employee.employee_code,
+        designation: employee.designation,
+        department: employee.department,
+        branch: employee.branch
+      },
+      profile: {
+        id: profileRecord.id,
+        totalSalesExperienceYears: profileRecord.total_sales_experience_years,
+        lifetimeBookings: profileRecord.lifetime_bookings,
+        lifetimeSqFtSold: profileRecord.lifetime_sq_ft_sold,
+        lifetimeRevenue: profileRecord.lifetime_revenue,
+        highestValueDealClosed: profileRecord.highest_value_deal_closed,
+        propertyExpertise: profileRecord.property_expertise,
+        skillRatings: profileRecord.skill_ratings,
+        languagesSpoken: profileRecord.languages_spoken,
+        preferredPropertyType: profileRecord.preferred_property_type,
+        preferredSalesRegion: profileRecord.preferred_sales_region,
+        preferredCustomerSegment: profileRecord.preferred_customer_segment,
+        createdAt: profileRecord.created_at,
+        updatedAt: profileRecord.updated_at,
+        updatedBy: profileRecord.updated_by,
+        updatedByName
+      }
+    };
+  }
+
+  async getTeamEntries(
+    workspaceId: string,
+    agmEmployeeId: string,
+    query: {
+      page: number;
+      limit: number;
+      search?: string;
+      memberId?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }
+  ) {
+    // 1. Resolve AGM's team
+    const team = await this.repository.getTeamByAgmId(workspaceId, agmEmployeeId);
+    if (!team) {
+      return { items: [], total: 0, teamName: null, members: [] };
+    }
+
+    // 2. Fetch all member IDs in this team (excluding the AGM themselves)
+    const { data: memberRows } = await supabaseAdmin
+      .from("employees")
+      .select("id, full_name, employee_code")
+      .eq("workspace_id", workspaceId)
+      .eq("agm_team_id", team.id)
+      .neq("id", agmEmployeeId)
+      .is("deleted_at", null);
+
+    const teamMembers = memberRows || [];
+    const memberIds = teamMembers.map((m: any) => m.id);
+
+    // Build a quick lookup map for enrichment later (avoids a join in the DB query)
+    const memberMap = new Map<string, { fullName: string; employeeCode: string }>();
+    teamMembers.forEach((m: any) => {
+      memberMap.set(m.id, { fullName: m.full_name, employeeCode: m.employee_code });
+    });
+
+    if (memberIds.length === 0) {
+      return { items: [], total: 0, teamName: team.team_name, members: [] };
+    }
+
+    // If a search term is provided, split the work:
+    // • Name/code match → narrow memberIds to matching employees (handled here in service)
+    // • Remarks match   → forwarded to the repository (.ilike on the main table)
+    // This avoids any cross-table .or() which is invalid in PostgREST.
+    let repoMemberIds = memberIds;
+    let passSearchToRepo = false;
+
+    if (query.search) {
+      const term = query.search.toLowerCase().trim();
+      const nameCodeMatches = teamMembers
+        .filter((m: any) =>
+          (m.full_name as string).toLowerCase().includes(term) ||
+          (m.employee_code as string).toLowerCase().includes(term)
+        )
+        .map((m: any) => m.id);
+
+      if (nameCodeMatches.length > 0) {
+        // Employee name/code matched — restrict to those members, skip remarks filter
+        repoMemberIds = nameCodeMatches;
+      } else {
+        // No name/code match — keep all members and let repo search remarks
+        passSearchToRepo = true;
+      }
+    }
+
+    const repoQuery: {
+      page: number;
+      limit: number;
+      search?: string;
+      memberId?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    } = { page: query.page, limit: query.limit };
+    if (passSearchToRepo && query.search !== undefined) repoQuery.search   = query.search;
+    if (query.memberId  !== undefined)                  repoQuery.memberId = query.memberId;
+    if (query.dateFrom  !== undefined)                  repoQuery.dateFrom = query.dateFrom;
+    if (query.dateTo    !== undefined)                  repoQuery.dateTo   = query.dateTo;
+
+    // 3. Paginated entries (no join — enrichment done below via memberMap)
+    const { items, total } = await this.repository.getTeamEntriesPaginated(
+      workspaceId,
+      repoMemberIds,
+      repoQuery
+    );
+
+    // 4. Enrich each entry with employee info from the pre-fetched memberMap
+    const formattedItems = items.map((entry: any) => {
+      const emp = memberMap.get(entry.employee_id);
+      return {
+        id: entry.id,
+        date: entry.date,
+        calls: entry.calls ?? 0,
+        meetings: entry.meetings ?? 0,
+        site_visits: entry.site_visits ?? 0,
+        re_visits: entry.re_visits ?? 0,
+        walk_ins: entry.walk_ins ?? 0,
+        drops: entry.drops ?? 0,
+        rnr: entry.rnr ?? 0,
+        bookings: entry.bookings ?? 0,
+        follow_ups: entry.follow_ups ?? 0,
+        remarks: entry.remarks ?? "",
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
+        employeeId: entry.employee_id,
+        employeeName: emp?.fullName ?? "Unknown",
+        employeeCode: emp?.employeeCode ?? "—"
+      };
+    });
+
+    // 5. Return members list for the filter dropdown
+    const memberList = teamMembers.map((m: any) => ({
+      id: m.id,
+      fullName: m.full_name,
+      employeeCode: m.employee_code
+    }));
+
+    return {
+      items: formattedItems,
+      total,
+      teamName: team.team_name,
+      members: memberList
+    };
+  }
+}

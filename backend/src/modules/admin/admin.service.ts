@@ -21,7 +21,44 @@ function toIso(value: unknown) {
 export class AdminService {
   constructor(private readonly db = supabaseAdmin) {}
 
-  async getDashboard(workspaceId: string) {
+  private async getTeamEmployeeIds(workspaceId: string, managerId: string): Promise<string[] | null> {
+    const { data: team } = await this.db
+      .from("agm_teams")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("assigned_agm_user_id", managerId)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (!team) return null;
+
+    const { data: employees } = await this.db
+      .from("employees")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("agm_team_id", team.id)
+      .is("deleted_at", null);
+
+    const ids = (employees || []).map((e) => e.id);
+    // Include manager themselves so they don't lose access to tasks/conversations they hold
+    ids.push(managerId);
+    return ids;
+  }
+
+  private async getAccessibleEmployeeIds(workspaceId: string, role: string, employeeId: string): Promise<string[] | null> {
+    if (role === "admin" || role === "owner") return null; // Unrestricted
+
+    if (role === "manager") {
+      const ids = await this.getTeamEmployeeIds(workspaceId, employeeId);
+      return ids || [employeeId]; // Fallback to own ID only if no team assigned
+    }
+
+    return [employeeId];
+  }
+
+  async getDashboard(workspaceId: string, role: string, actorEmployeeId: string) {
+    const employeeIds = await this.getAccessibleEmployeeIds(workspaceId, role, actorEmployeeId);
+
     const [
       employees,
       customers,
@@ -36,21 +73,21 @@ export class AdminService {
       recentKnowledge,
       storage
     ] = await Promise.all([
-      this.count(TABLES.employees, workspaceId),
-      this.count(TABLES.customers, workspaceId),
-      this.count(TABLES.conversations, workspaceId),
-      this.count(TABLES.tasks, workspaceId),
-      this.count(TABLES.knowledge, workspaceId),
-      this.count(TABLES.aiLogs, workspaceId),
-      this.count(TABLES.memory, workspaceId),
-      this.count(TABLES.auditLogs, workspaceId),
-      this.listRecent(TABLES.conversations, workspaceId, "created_at", "id, created_at, channel, summary, analysis, audio_url"),
-      this.listRecent(TABLES.tasks, workspaceId, "created_at", "id, created_at, title, status, priority, due_at"),
-      this.listRecent(TABLES.knowledge, workspaceId, "updated_at", "id, updated_at, category, title, summary"),
+      this.count(TABLES.employees, workspaceId, employeeIds),
+      this.count(TABLES.customers, workspaceId, employeeIds),
+      this.count(TABLES.conversations, workspaceId, employeeIds),
+      this.count(TABLES.tasks, workspaceId, employeeIds),
+      this.count(TABLES.knowledge, workspaceId, null), // Knowledge is global
+      this.count(TABLES.aiLogs, workspaceId, null),      // Logs are system-wide
+      this.count(TABLES.memory, workspaceId, employeeIds),
+      this.count(TABLES.auditLogs, workspaceId, null),
+      this.listRecent(TABLES.conversations, workspaceId, employeeIds, "created_at", "id, created_at, channel, summary, analysis, audio_url"),
+      this.listRecent(TABLES.tasks, workspaceId, employeeIds, "created_at", "id, created_at, title, status, priority, due_at"),
+      this.listRecent(TABLES.knowledge, workspaceId, null, "updated_at", "id, updated_at, category, title, summary"),
       this.getStorageUsage()
     ]);
 
-    const latestAi = await this.listRecent(TABLES.aiLogs, workspaceId, "created_at", "id, created_at, provider, status, latency_ms, metadata", 5);
+    const latestAi = await this.listRecent(TABLES.aiLogs, workspaceId, null, "created_at", "id, created_at, provider, status, latency_ms, metadata", 5);
     const failedAi = latestAi.filter((row: any) => row.status === "failure").length;
 
     return {
@@ -118,26 +155,41 @@ export class AdminService {
     };
   }
 
-  async getEmployees(workspaceId: string, search?: string) {
+  async getEmployees(workspaceId: string, role: string, actorEmployeeId: string, search?: string) {
+    const employeeIds = await this.getAccessibleEmployeeIds(workspaceId, role, actorEmployeeId);
+
     let query = this.db
       .from("employees")
-      .select("id, full_name, email, phone, status, user_id, created_at, updated_at")
+      .select("id, full_name, email, phone, status, user_id, agm_team_id, created_at, updated_at")
       .eq("workspace_id", workspaceId)
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .limit(100);
+
     if (search) query = query.ilike("full_name", `%${search}%`);
+    if (employeeIds) query = query.in("id", employeeIds);
+
     const { data, error } = await query;
     if (error) throw new AppError(500, "ADMIN_EMPLOYEE_LIST_FAILED", error.message);
 
+    // Fetch team names for display mapping
+    const { data: teams } = await this.db
+      .from("agm_teams")
+      .select("id, team_name")
+      .eq("workspace_id", workspaceId);
+    
+    const teamMap = new Map((teams || []).map((t) => [t.id, t.team_name]));
+
     const conversationCounts = await Promise.all((data ?? []).map(async (employee: any) => ({
       employeeId: employee.id,
-      conversations: await this.count(TABLES.conversations, workspaceId, "employee_id", employee.id),
-      tasks: await this.count(TABLES.tasks, workspaceId, "assigned_employee_id", employee.id)
+      conversations: await this.count(TABLES.conversations, workspaceId, employeeIds, "employee_id", employee.id),
+      tasks: await this.count(TABLES.tasks, workspaceId, employeeIds, "assigned_employee_id", employee.id)
     })));
     const metrics = new Map(conversationCounts.map((item) => [item.employeeId, item]));
+
     return (data ?? []).map((employee: any) => ({
       ...employee,
+      agmTeamName: employee.agm_team_id ? teamMap.get(employee.agm_team_id) || null : null,
       metrics: metrics.get(employee.id) ?? { conversations: 0, tasks: 0 },
       lastSessionAt: employee.updated_at
     }));
@@ -148,6 +200,8 @@ export class AdminService {
     if (typeof input.fullName === "string") patch.full_name = input.fullName;
     if (typeof input.phone === "string") patch.phone = input.phone;
     if (typeof input.status === "string") patch.status = input.status;
+    if (input.agmTeamId !== undefined) patch.agm_team_id = input.agmTeamId;
+    
     patch.updated_at = new Date().toISOString();
     const { data, error } = await this.db
       .from("employees")
@@ -156,6 +210,7 @@ export class AdminService {
       .eq("id", employeeId)
       .select("*")
       .single();
+
     if (error) throw new AppError(500, "ADMIN_EMPLOYEE_UPDATE_FAILED", error.message);
     return data;
   }
@@ -166,19 +221,25 @@ export class AdminService {
       .update({ deleted_at: new Date().toISOString(), status: "disabled" })
       .eq("workspace_id", workspaceId)
       .eq("id", employeeId);
+
     if (error) throw new AppError(500, "ADMIN_EMPLOYEE_DELETE_FAILED", error.message);
     return { deleted: true };
   }
 
-  async getCustomers(workspaceId: string, search?: string) {
+  async getCustomers(workspaceId: string, role: string, actorEmployeeId: string, search?: string) {
+    const employeeIds = await this.getAccessibleEmployeeIds(workspaceId, role, actorEmployeeId);
+
     let query = this.db
       .from("customers")
-      .select("id, display_name, phone, email, source, buying_stage, created_at, updated_at")
+      .select("id, display_name, phone, email, source, buying_stage, assigned_employee_id, created_at, updated_at")
       .eq("workspace_id", workspaceId)
       .is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .limit(100);
+
     if (search) query = query.ilike("display_name", `%${search}%`);
+    if (employeeIds) query = query.in("assigned_employee_id", employeeIds);
+
     const { data, error } = await query;
     if (error) throw new AppError(500, "ADMIN_CUSTOMER_LIST_FAILED", error.message);
     return data ?? [];
@@ -190,11 +251,14 @@ export class AdminService {
       .update({ deleted_at: new Date().toISOString() })
       .eq("workspace_id", workspaceId)
       .eq("id", customerId);
+
     if (error) throw new AppError(500, "ADMIN_CUSTOMER_DELETE_FAILED", error.message);
     return { deleted: true };
   }
 
-  async getConversations(workspaceId: string, search?: string) {
+  async getConversations(workspaceId: string, role: string, actorEmployeeId: string, search?: string) {
+    const employeeIds = await this.getAccessibleEmployeeIds(workspaceId, role, actorEmployeeId);
+
     let query = this.db
       .from("conversations")
       .select("id, customer_id, employee_id, channel, occurred_at, transcript, analysis, audio_url, duration_seconds, created_at")
@@ -202,7 +266,10 @@ export class AdminService {
       .is("deleted_at", null)
       .order("occurred_at", { ascending: false })
       .limit(100);
+
     if (search) query = query.textSearch("transcript", search, { type: "websearch" });
+    if (employeeIds) query = query.in("employee_id", employeeIds);
+
     const { data, error } = await query;
     if (error) throw new AppError(500, "ADMIN_CONVERSATION_LIST_FAILED", error.message);
     return data ?? [];
@@ -214,12 +281,13 @@ export class AdminService {
       .update({ deleted_at: new Date().toISOString() })
       .eq("workspace_id", workspaceId)
       .eq("id", conversationId);
+
     if (error) throw new AppError(500, "ADMIN_CONVERSATION_DELETE_FAILED", error.message);
     return { deleted: true };
   }
 
   async getAiStatus(workspaceId: string) {
-    const latest = await this.listRecent(TABLES.aiLogs, workspaceId, "created_at", "id, provider, status, latency_ms, prompt_name, prompt_version, metadata, created_at", 20);
+    const latest = await this.listRecent(TABLES.aiLogs, workspaceId, null, "created_at", "id, provider, status, latency_ms, prompt_name, prompt_version, metadata, created_at", 20);
     return {
       provider: env.DEFAULT_AI_PROVIDER,
       model: env.GROQ_MODEL,
@@ -230,25 +298,62 @@ export class AdminService {
     };
   }
 
-  private async count(table: string, workspaceId: string, column?: string, value?: string) {
+  private async count(table: string, workspaceId: string, employeeIds: string[] | null, column?: string, value?: string) {
     let query = this.db
       .from(table)
       .select("id", { count: "exact", head: true })
       .eq("workspace_id", workspaceId);
-    if (column && value) query = query.eq(column, value);
+
+    if (column && value) {
+      query = query.eq(column, value);
+    }
+
+    if (employeeIds) {
+      if (table === "employees") {
+        query = query.in("id", employeeIds);
+      } else if (table === "customers") {
+        query = query.in("assigned_employee_id", employeeIds);
+      } else if (table === "conversations") {
+        query = query.in("employee_id", employeeIds);
+      } else if (table === "tasks") {
+        query = query.in("assigned_employee_id", employeeIds);
+      } else if (table === "customer_memory") {
+        query = query.in("customer_id", this.db.from("customers").select("id").in("assigned_employee_id", employeeIds) as any);
+      }
+    }
+
     const { count, error } = await query;
     if (error) return 0;
     return count ?? 0;
   }
 
-  private async listRecent(table: string, workspaceId: string, orderBy: string, select: string, limit = 10) {
-    const { data, error } = await this.db
+  private async listRecent(
+    table: string,
+    workspaceId: string,
+    employeeIds: string[] | null,
+    orderBy: string,
+    select: string,
+    limit = 10
+  ) {
+    let query = this.db
       .from(table)
       .select(select)
       .eq("workspace_id", workspaceId)
-      .is("deleted_at", null)
-      .order(orderBy, { ascending: false })
-      .limit(limit);
+      .is("deleted_at", null);
+
+    if (employeeIds) {
+      if (table === "employees") {
+        query = query.in("id", employeeIds);
+      } else if (table === "customers") {
+        query = query.in("assigned_employee_id", employeeIds);
+      } else if (table === "conversations") {
+        query = query.in("employee_id", employeeIds);
+      } else if (table === "tasks") {
+        query = query.in("assigned_employee_id", employeeIds);
+      }
+    }
+
+    const { data, error } = await query.order(orderBy, { ascending: false }).limit(limit);
     if (error) return [];
     return data ?? [];
   }

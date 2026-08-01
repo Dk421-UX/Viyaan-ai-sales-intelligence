@@ -51,7 +51,7 @@ export class CustomerRepository extends SupabaseRepository {
     return data;
   }
 
-  async list(workspaceId: string, query: CustomerListQuery & { assignedEmployeeId?: string }): Promise<ListResult<CustomerRecord>> {
+  async list(workspaceId: string, query: CustomerListQuery & { assignedEmployeeId?: string; agmTeamId?: string }): Promise<ListResult<CustomerRecord>> {
     const { from, to } = toRange(query);
     let builder = this.db
       .from("customers")
@@ -63,6 +63,34 @@ export class CustomerRepository extends SupabaseRepository {
     if (query.search) builder = builder.ilike("display_name", `%${query.search}%`);
     if (query.buyingStage) builder = builder.eq("buying_stage", query.buyingStage);
     if (query.assignedEmployeeId) builder = builder.eq("assigned_employee_id", query.assignedEmployeeId);
+    
+    if (query.agmTeamId) {
+      const { data: employees } = await this.db
+        .from("employees")
+        .select("id")
+        .eq("workspace_id", workspaceId)
+        .eq("agm_team_id", query.agmTeamId)
+        .is("deleted_at", null);
+      const employeeIds = (employees || []).map((e) => e.id);
+      
+      const { data: team } = await this.db
+        .from("agm_teams")
+        .select("assigned_agm_user_id")
+        .eq("workspace_id", workspaceId)
+        .eq("id", query.agmTeamId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (team?.assigned_agm_user_id) {
+        employeeIds.push(team.assigned_agm_user_id);
+      }
+
+      if (employeeIds.length > 0) {
+        builder = builder.in("assigned_employee_id", employeeIds);
+      } else {
+        builder = builder.eq("assigned_employee_id", "00000000-0000-0000-0000-000000000000");
+      }
+    }
+
     const { data, error, count } = await builder;
     this.ensureNoError(error);
     return { items: (data ?? []) as CustomerRecord[], total: count ?? 0 };

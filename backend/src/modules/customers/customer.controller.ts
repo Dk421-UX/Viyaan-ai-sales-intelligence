@@ -2,9 +2,13 @@ import type { Request, Response } from "express";
 import { sendSuccess } from "../../utils/api-response.js";
 import { UnauthorizedError } from "../../utils/errors.js";
 import { CustomerService } from "./customer.service.js";
+import { AgmTeamService } from "../agm-teams/agm-teams.service.js";
 
 export class CustomerController {
-  constructor(private readonly customerService = new CustomerService()) {}
+  constructor(
+    private readonly customerService = new CustomerService(),
+    private readonly agmTeamService = new AgmTeamService()
+  ) {}
 
   create = async (req: Request, res: Response): Promise<void> => {
     const workspace = req.auth?.workspace;
@@ -23,9 +27,18 @@ export class CustomerController {
     if (!workspace?.workspaceId) throw new UnauthorizedError();
     const workspaceId = workspace.workspaceId;
     const query = { ...(req.query as any) };
+    
     if (workspace.role === "employee") {
       query.assignedEmployeeId = workspace.employeeId;
+    } else if (workspace.role === "manager") {
+      const agmTeamId = await this.agmTeamService.getTeamIdByManagerId(workspaceId, workspace.employeeId);
+      if (agmTeamId) {
+        query.agmTeamId = agmTeamId;
+      } else {
+        query.agmTeamId = "00000000-0000-0000-0000-000000000000";
+      }
     }
+
     const result = await this.customerService.listCustomers(workspaceId, query);
     sendSuccess(res, result.items, 200, { total: result.total });
   };
@@ -69,8 +82,8 @@ export class CustomerController {
     const workspaceId = workspace.workspaceId;
     const customerId = req.params.customerId;
     // Only admins/managers can delete customers
-    if (workspace.role === 'employee') {
-      res.status(403).json({ error: { message: 'Only admins can delete customer records' } });
+    if (workspace.role === "employee") {
+      res.status(403).json({ error: { message: "Only admins can delete customer records" } });
       return;
     }
     const customer = await this.customerService.deleteCustomer(workspaceId, customerId!);

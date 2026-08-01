@@ -2,6 +2,7 @@ import { EmployeeRepository } from "./employee.repository.js";
 import type { RoleCode } from "../../types/auth.js";
 import type { EmployeeCreateInput, EmployeeListQuery, EmployeeSessionInput } from "./employee.validators.js";
 import { createInternalSessionToken, type InternalSessionPayload } from "../../utils/internal-session-token.js";
+import { supabaseAdmin } from "../../config/supabase.js";
 
 const EMPLOYEE_SESSION_PERMISSIONS = [
   "workspaces:read",
@@ -13,6 +14,8 @@ const EMPLOYEE_SESSION_PERMISSIONS = [
   "knowledge:read",
   "tasks:read",
   "tasks:write",
+  "professional-profile:read",
+  "professional-profile:write",
   "ai:use"
 ];
 
@@ -117,6 +120,56 @@ export class EmployeeService {
     if (department) sessionPayload.department = department;
     if (office) sessionPayload.office = office;
 
+    let assignedTeamId: string | null = null;
+    let agmTeam: string | null = null;
+
+    if (role === "manager") {
+      let { data: team } = await supabaseAdmin
+        .from("agm_teams")
+        .select("id, team_name, assigned_agm_user_id")
+        .eq("workspace_id", workspace.id)
+        .eq("assigned_agm_user_id", employee.id)
+        .is("deleted_at", null)
+        .maybeSingle();
+
+      if (!team) {
+        const teamName = `${employee.full_name} Team`;
+        const { data: matchedTeam } = await supabaseAdmin
+          .from("agm_teams")
+          .select("id, team_name, assigned_agm_user_id")
+          .eq("workspace_id", workspace.id)
+          .ilike("team_name", teamName)
+          .is("deleted_at", null)
+          .maybeSingle();
+
+        if (matchedTeam && !matchedTeam.assigned_agm_user_id) {
+          await supabaseAdmin
+            .from("agm_teams")
+            .update({ assigned_agm_user_id: employee.id })
+            .eq("id", matchedTeam.id);
+          
+          team = { ...matchedTeam, assigned_agm_user_id: employee.id };
+        }
+      }
+
+      if (team) {
+        assignedTeamId = team.id;
+        agmTeam = team.team_name;
+      }
+    } else if (role === "employee" && employee.agm_team_id) {
+      const { data: team } = await supabaseAdmin
+        .from("agm_teams")
+        .select("id, team_name")
+        .eq("id", employee.agm_team_id)
+        .is("deleted_at", null)
+        .maybeSingle();
+
+      if (team) {
+        assignedTeamId = team.id;
+        agmTeam = team.team_name;
+      }
+    }
+
     return {
       status: "success",
       accessToken: createInternalSessionToken(sessionPayload),
@@ -129,7 +182,9 @@ export class EmployeeService {
         position: employee.designation || input.position,
         department: employee.department ?? "",
         office: employee.branch ?? "",
-        role
+        role,
+        agmTeam,
+        assignedTeamId
       }
     };
   }

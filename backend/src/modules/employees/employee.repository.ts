@@ -20,6 +20,7 @@ export interface EmployeeRecord {
   department?: string | null;
   branch?: string | null;
   last_login?: string | null;
+  agm_team_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -67,7 +68,7 @@ export class EmployeeRepository extends SupabaseRepository {
     return this.requireData(data);
   }
 
-  async list(workspaceId: string, query: EmployeeListQuery): Promise<ListResult<EmployeeRecord>> {
+  async list(workspaceId: string, query: EmployeeListQuery & { agmTeamId?: string }): Promise<ListResult<EmployeeRecord>> {
     const { from, to } = toRange(query);
     let builder = this.db
       .from("employees")
@@ -77,6 +78,7 @@ export class EmployeeRepository extends SupabaseRepository {
       .order("created_at", { ascending: false })
       .range(from, to);
     if (query.search) builder = builder.ilike("full_name", `%${query.search}%`);
+    if (query.agmTeamId) builder = builder.eq("agm_team_id", query.agmTeamId);
     const { data, error, count } = await builder;
     this.ensureNoError(error);
     return { items: (data ?? []) as EmployeeRecord[], total: count ?? 0 };
@@ -296,7 +298,7 @@ export class EmployeeRepository extends SupabaseRepository {
   }
 
   async updateProfile(workspaceId: string, id: string, fields: Record<string, any>): Promise<EmployeeRecord> {
-    const allowed = ['full_name', 'designation', 'department', 'branch', 'phone', 'status'];
+    const allowed = ['full_name', 'designation', 'department', 'branch', 'phone', 'status', 'agm_team_id'];
     const payload: Record<string, any> = {};
     for (const key of allowed) {
       if (fields[key] !== undefined) payload[key] = fields[key];

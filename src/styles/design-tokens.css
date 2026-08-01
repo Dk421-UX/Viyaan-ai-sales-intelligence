@@ -1,3 +1,5 @@
+@import './agm-workspace.css';
+
 /* VIYAAN AI - ENTERPRISE GRADE ZERO-FRICTION DESIGN SYSTEM */
 
 :root {
@@ -49,6 +51,7 @@
   --text-tertiary: #929AA7;
 
   --accent-primary: #0066FF;      /* Viyaan B2B Blue */
+  --accent-primary-rgb: 0, 102, 255;
   --accent-primary-alpha: rgba(0, 102, 255, 0.07);
   --accent-secondary: #10B981;    /* Nova Green */
   --accent-secondary-alpha: rgba(16, 185, 129, 0.07);
@@ -76,6 +79,7 @@
   --text-tertiary: #5D6672;
 
   --accent-primary: #2F80ED;      /* Vibrant Viyaan Blue */
+  --accent-primary-rgb: 47, 128, 237;
   --accent-primary-alpha: rgba(47, 128, 237, 0.12);
   --accent-secondary: #10B981;    /* Nova Green */
   --accent-secondary-alpha: rgba(16, 185, 129, 0.12);
@@ -177,22 +181,41 @@ h1, h2, h3, h4, h5, h6 {
   justify-content: space-around;
   align-items: center;
   padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
 }
 
 .nav-tab {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
   color: var(--text-tertiary);
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0;
   transition: color var(--tr-fast), transform var(--tr-fast);
   background: none;
   border: none;
   cursor: pointer;
+}
+
+.nav-tab svg {
+  flex: 0 0 auto;
+}
+
+.nav-tab span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1.1;
 }
 
 .nav-tab:active {

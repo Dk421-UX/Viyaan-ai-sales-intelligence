@@ -6,6 +6,7 @@ const EMPLOYEE_POSITIONS = [
   'Sales Executive',
   'Senior Sales Executive',
   'Sales Manager',
+  'Assistant General Manager',
   'Admin',
   'Super Admin',
   'CRM Executive',
@@ -54,7 +55,8 @@ export default function Authentication({ onLoginSuccess }) {
     if (!savedSession?.accessToken) return;
     const savedRole = savedSession.employee?.role;
     const storage = localStorage.getItem('viyaan_remember_device') !== 'false' ? localStorage : sessionStorage;
-    storage.setItem('viyaan_login_type', ['manager', 'admin', 'owner'].includes(savedRole) ? 'admin' : 'employee');
+    const loginType = savedRole === 'manager' ? 'manager' : ['admin', 'owner'].includes(savedRole) ? 'admin' : 'employee';
+    storage.setItem('viyaan_login_type', loginType);
     persistEmployeeSession(savedSession, localStorage.getItem('viyaan_remember_device') !== 'false');
     onLoginSuccess();
   };
@@ -137,7 +139,8 @@ export default function Authentication({ onLoginSuccess }) {
       otherStorage.removeItem('viyaan_login_type');
 
       storage.setItem('viyaan_remember_device', rememberDevice ? 'true' : 'false');
-      storage.setItem('viyaan_login_type', ['manager', 'admin', 'owner'].includes(json.data.employee?.role) ? 'admin' : 'employee');
+      const loginType = json.data.employee?.role === 'manager' ? 'manager' : ['admin', 'owner'].includes(json.data.employee?.role) ? 'admin' : 'employee';
+      storage.setItem('viyaan_login_type', loginType);
       persistEmployeeSession(json.data, rememberDevice);
       onLoginSuccess();
     } catch (err) {

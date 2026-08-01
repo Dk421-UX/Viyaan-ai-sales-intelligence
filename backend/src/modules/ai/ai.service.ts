@@ -496,4 +496,142 @@ export class AiService {
       return {};
     }
   }
+
+  async analyzeCustomerNotes(workspaceId: string, notesContext: {
+    customerInfo: string;
+    propertyInfo: string;
+    interactionNotes: string;
+    loanInfo?: string;
+    financialInfo?: string;
+    conversationNotes?: string;
+    followUpNotes?: string;
+  }): Promise<any> {
+    const system = [
+      "You are an expert CRM sales intelligence AI agent.",
+      "Analyze the provided customer notes, property details, and interaction context to extract deep sales insights.",
+      "You MUST respond strictly in valid JSON format matching the following schema. Return null or empty array if not mentioned/cannot be determined:",
+      "{",
+      "  \"customerSentiment\": \"Curious | Interested | Excited | Hesitant | Confused | Comparing | Price Sensitive | Trust Building\",",
+      "  \"buyingIntent\": \"Low | Medium | High\",",
+      "  \"urgency\": \"Low | Medium | High\",",
+      "  \"objections\": [\"list of objections extracted, e.g. price too high, location connectivity, loan rejection risk\"],",
+      "  \"painPoints\": [\"list of user pain points, e.g. currently renting, long commute, need space for parents\"],",
+      "  \"riskFactors\": [\"list of risks, e.g. dependency on old property sale, budget stretch, co-applicant signature pending\"],",
+      "  \"financialReadiness\": \"Ready with Downpayment | Awaiting Loan Approval | Funding from Assets | Budget Constraint\",",
+      "  \"competitorMentions\": [\"list of builders or projects mentioned, e.g. Casagrand, Alliance, TVS\"],",
+      "  \"loanEligibilityIndicators\": \"High Eligibility | Self-Employed Doc Pending | Co-applicant required | Low CIBIL concern\",",
+      "  \"propertyPreference\": \"e.g. 2BHK East facing, Corner Plot, North road wide\",",
+      "  \"familyRequirements\": \"e.g. Near school for kids, Ground floor for parents, Gated security\",",
+      "  \"nextBestAction\": \"Specific concrete action plan for the sales employee\",",
+      "  \"recommendedFollowUp\": \"Description of the immediate follow-up schedule and content\",",
+      "  \"leadStage\": \"New | Unqualified | Initial Contact | Site Visit Scheduled | Negotiation | Booking Completed\",",
+      "  \"leadScore\": 0-100 integer representing lead quality,",
+      "  \"conversionProbability\": 0.0-100.0 numeric percentage,",
+      "  \"priority\": \"Low | Medium | High | Urgent\"",
+      "}"
+    ].join("\n");
+
+    const user = JSON.stringify(notesContext);
+
+    try {
+      const response = await this.retryPolicy.execute(() =>
+        this.provider.generate({
+          promptName: "customer-notes-analysis",
+          promptVersion: "v1",
+          system,
+          user,
+          metadata: { workspaceId }
+        })
+      );
+
+      return this.parser.parseJson<any>(response.text);
+    } catch (error) {
+      console.error("AI Customer Notes analysis failed:", error);
+      return {
+        customerSentiment: "Curious",
+        buyingIntent: "Medium",
+        urgency: "Medium",
+        objections: [],
+        painPoints: [],
+        riskFactors: [],
+        financialReadiness: "Ready with Downpayment",
+        competitorMentions: [],
+        loanEligibilityIndicators: "High Eligibility",
+        propertyPreference: "Not Specified",
+        familyRequirements: "Not Specified",
+        nextBestAction: "Schedule a follow-up call to detail amenities.",
+        recommendedFollowUp: "Call in 2 days",
+        leadStage: "Initial Contact",
+        leadScore: 50,
+        conversionProbability: 40,
+        priority: "Medium"
+      };
+    }
+  }
+
+  async generateDashboardInsights(workspaceId: string, stats: {
+    teamName: string;
+    totalTeamMembers: number;
+    completedProfiles: number;
+    pendingProfiles: number;
+    todayAverageScore: number;
+    weeklyAverageScore: number;
+    totalCalls: number;
+    totalMeetings: number;
+    totalSiteVisits: number;
+    totalReVisits: number;
+    totalWalkIns: number;
+    totalDrops: number;
+    totalRnr: number;
+    totalBookings: number;
+    totalFollowUps: number;
+    targetAchievement: number;
+    topPerformer: string;
+    pendingEntriesCount: number;
+    pendingMembersList: string[];
+  }): Promise<string[]> {
+    const system = [
+      "You are a sales operations analyst AI representing Nova Lifespace.",
+      "Analyze the team's live CRM performance statistics and generate 3 to 5 high-impact, professional insights.",
+      "Guidelines:",
+      "- Every single insight MUST be strictly derived from the input database values. DO NOT make up or fabricate figures.",
+      "- Write clear, actionable sentences (maximum 1-2 lines per bullet point).",
+      "- Format output strictly as a JSON object containing a string array of insights.",
+      "Example format:",
+      "{",
+      "  \"insights\": [",
+      "    \"Team performance is averaging 82% this month, with target achievement at 78%.\",",
+      "    \"Casagrand has been mentioned in 3 customer calls as a key competitor, focus on project USPs.\",",
+      "    \"Two team members have pending submissions for today; follow up to ensure data is updated.\"",
+      "  ]",
+      "}"
+    ].join("\n");
+
+    const user = JSON.stringify(stats);
+
+    try {
+      const response = await this.retryPolicy.execute(() =>
+        this.provider.generate({
+          promptName: "dashboard-insights-generator",
+          promptVersion: "v1",
+          system,
+          user,
+          metadata: { workspaceId }
+        })
+      );
+      const parsed = this.parser.parseJson<any>(response.text);
+      return Array.isArray(parsed?.insights) ? parsed.insights : [];
+    } catch (error) {
+      console.error("AI Dashboard Insights generation failed:", error);
+      const fallback = [
+        `Target achievement is currently at ${stats.targetAchievement}%.`,
+        `${stats.pendingEntriesCount} team members have pending daily submissions today.`,
+        `Team average performance is at ${stats.weeklyAverageScore}% this week.`
+      ];
+      if (stats.topPerformer) {
+        fallback.push(`Top performer is ${stats.topPerformer} with outstanding metrics.`);
+      }
+      return fallback;
+    }
+  }
 }

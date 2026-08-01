@@ -23,7 +23,7 @@ export class ConversationRepository extends SupabaseRepository {
     return data;
   }
 
-  async list(workspaceId: string, query: ConversationListQuery & { employeeId?: string }) {
+  async list(workspaceId: string, query: ConversationListQuery & { employeeId?: string; agmTeamId?: string }) {
     const { from, to } = toRange(query);
     let builder = this.db
       .from("conversations")
@@ -38,6 +38,33 @@ export class ConversationRepository extends SupabaseRepository {
     }
     if (query.employeeId) {
       builder = builder.eq("employee_id", query.employeeId);
+    }
+
+    if (query.agmTeamId) {
+      const { data: employees } = await this.db
+        .from("employees")
+        .select("id")
+        .eq("workspace_id", workspaceId)
+        .eq("agm_team_id", query.agmTeamId)
+        .is("deleted_at", null);
+      const employeeIds = (employees || []).map((e) => e.id);
+      
+      const { data: team } = await this.db
+        .from("agm_teams")
+        .select("assigned_agm_user_id")
+        .eq("workspace_id", workspaceId)
+        .eq("id", query.agmTeamId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (team?.assigned_agm_user_id) {
+        employeeIds.push(team.assigned_agm_user_id);
+      }
+
+      if (employeeIds.length > 0) {
+        builder = builder.in("employee_id", employeeIds);
+      } else {
+        builder = builder.eq("employee_id", "00000000-0000-0000-0000-000000000000");
+      }
     }
 
     const { data, error, count } = await builder;

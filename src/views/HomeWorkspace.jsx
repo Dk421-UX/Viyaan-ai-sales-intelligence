@@ -20,6 +20,8 @@ export default function HomeWorkspace({ onStartAnalysis, onOpenCustomer, onOpenC
   const [tasks, setTasks] = useState([]);
   const [knowledgeUpdates, setKnowledgeUpdates] = useState([]);
   const [dashboardError, setDashboardError] = useState('');
+  const [teamInfo, setTeamInfo] = useState(null);
+  const [teamLoading, setTeamLoading] = useState(true);
 
   const session = useMemo(() => getEmployeeSession(), []);
   const employee = session?.employee || {
@@ -62,15 +64,34 @@ export default function HomeWorkspace({ onStartAnalysis, onOpenCustomer, onOpenC
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    setTeamLoading(true);
+    fetch(`${API_BASE_URL}/agm-teams/my-team`, { headers: authHeaders() })
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && json.ok && json.data) {
+          setTeamInfo(json.data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setTeamLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const pendingTasks = tasks.filter((task) => task.status !== 'done' && task.status !== 'cancelled');
   const recentRecordings = speechTimeline.slice(0, 4);
   const recentCustomers = leads.slice(0, 4);
 
   const statCards = [
-    { label: "Today's Conversations", value: speechTimeline.length, detail: timelineLoading ? 'Syncing' : 'active logs' },
+    { label: 'Today', value: speechTimeline.length, detail: timelineLoading ? 'Syncing' : 'active logs' },
     { label: 'Active Customers', value: leads.length, detail: loading ? 'Syncing CRM' : 'managed profiles' },
-    { label: 'Pending Follow-ups', value: pendingTasks.length, detail: 'AI generated' },
-    { label: 'Knowledge Base', value: knowledgeUpdates.length, detail: 'grounded sources' }
+    { label: 'Follow-ups', value: pendingTasks.length, detail: 'AI generated' },
+    { label: 'Knowledge', value: knowledgeUpdates.length, detail: 'grounded sources' }
   ];
 
   return (
@@ -84,12 +105,30 @@ export default function HomeWorkspace({ onStartAnalysis, onOpenCustomer, onOpenC
           </p>
         </div>
         <button onClick={onStartAnalysis} style={startAnalysisBtnStyle}>
-          Process Conversation
+          New Activity
         </button>
       </section>
 
       {(dashboardError || lastError) && (
         <div style={warningStyle}>{dashboardError || lastError}</div>
+      )}
+
+      {/* Team Hierarchy Cards */}
+      {!teamLoading && teamInfo && (
+        <section style={teamSectionStyle}>
+          <div className="content-card" style={teamCardStyle}>
+            <span style={teamLabelStyle}>{managerView ? 'Managing Team' : 'Assigned Team'}</span>
+            <strong style={teamValueStyle}>{teamInfo.teamName || teamInfo.team_name}</strong>
+            <span style={teamHelperStyle}>Nova Sales Hierarchy</span>
+          </div>
+          {!managerView && teamInfo.agm && (
+            <div className="content-card" style={teamCardStyle}>
+              <span style={teamLabelStyle}>Assigned AGM</span>
+              <strong style={teamValueStyle}>{teamInfo.agm.full_name}</strong>
+              <span style={teamHelperStyle}>{teamInfo.agm.email || 'No Email'} · {teamInfo.agm.phone || 'No Phone'}</span>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Metrics Row */}
@@ -111,7 +150,7 @@ export default function HomeWorkspace({ onStartAnalysis, onOpenCustomer, onOpenC
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
           <span style={welcomeBadgeStyle}>Viyaan AI V3</span>
-          <h2 style={welcomeTitleStyle}>Process Conversation Insights</h2>
+          <h2 style={welcomeTitleStyle}>Activity Insights</h2>
           <p style={welcomeCopyStyle}>Pasted notes, text transcripts, or uploaded audio recordings are mapped automatically to customer profile timelines and follow-up lists.</p>
         </div>
         <div style={arrowRightStyle}>→</div>
@@ -178,12 +217,12 @@ export default function HomeWorkspace({ onStartAnalysis, onOpenCustomer, onOpenC
       {/* Recent recordings and Timeline events */}
       <section className="content-card" style={panelStyle}>
         <div style={sectionHeaderStyle}>
-          <h2 style={sectionTitleStyle}>Recent Conversation Timelines</h2>
+          <h2 style={sectionTitleStyle}>Recent Timelines</h2>
           <span style={miniBadgeStyle}>{recentRecordings.length} captured</span>
         </div>
         {recentRecordings.length === 0 ? (
           <div style={emptyOnboardingStyle}>
-            <h4 style={emptyTitleStyle}>No Conversations Yet</h4>
+            <h4 style={emptyTitleStyle}>No Activity Yet</h4>
             <p style={emptyDescStyle}>Submit a text transcript or audio recording to generate intelligence insights.</p>
           </div>
         ) : (
@@ -268,7 +307,7 @@ export default function HomeWorkspace({ onStartAnalysis, onOpenCustomer, onOpenC
             <span style={miniBadgeStyle}>Manager view</span>
           </div>
           <div style={insightGridStyle}>
-            <div style={fieldStyle}><span style={fieldLabelStyle}>Total Conversations</span><strong style={fieldValueStyle}>{speechTimeline.length}</strong></div>
+            <div style={fieldStyle}><span style={fieldLabelStyle}>Activities</span><strong style={fieldValueStyle}>{speechTimeline.length}</strong></div>
             <div style={fieldStyle}><span style={fieldLabelStyle}>Pipeline Lead Count</span><strong style={fieldValueStyle}>{leads.length}</strong></div>
             <div style={fieldStyle}><span style={fieldLabelStyle}>Projects Catalog</span><strong style={fieldValueStyle}>{projects.length}</strong></div>
             <div style={fieldStyle}><span style={fieldLabelStyle}>High Risk Tasks</span><strong style={fieldValueStyle}>{pendingTasks.filter((task) => task.priority === 'high' || task.priority === 'urgent').length}</strong></div>
@@ -562,3 +601,9 @@ const emptyDescStyle = {
   maxWidth: '280px',
   margin: '0 auto'
 };
+
+const teamSectionStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 'var(--sp-3)', width: '100%' };
+const teamCardStyle = { display: 'flex', flexDirection: 'column', gap: 4, background: 'var(--bg-surface)', border: '1px solid var(--border-strong)', padding: 'var(--sp-4)', borderRadius: 'var(--radius-xs)' };
+const teamLabelStyle = { fontSize: 9, color: 'var(--text-tertiary)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' };
+const teamValueStyle = { fontSize: 'var(--fs-sm)', fontWeight: 800, color: 'var(--text-primary)' };
+const teamHelperStyle = { fontSize: 10, color: 'var(--text-secondary)' };

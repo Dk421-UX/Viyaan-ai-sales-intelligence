@@ -11,6 +11,11 @@ import { aiRouter } from "../modules/ai/ai.routes.js";
 import { adminRouter } from "../modules/admin/admin.routes.js";
 import { memoryRouter } from "../modules/memory/memory.routes.js";
 import { knowledgeIngestionRouter } from "../modules/knowledge-ingestion/knowledge-ingestion.routes.js";
+import { professionalProfileRouter } from "../modules/professional-profile/professional-profile.routes.js";
+import { agmTeamsRouter } from "../modules/agm-teams/agm-teams.routes.js";
+import { agmWorkspaceRouter } from "../modules/agm-workspace/agm-workspace.routes.js";
+import { performanceRouter } from "../modules/performance/performance.routes.js";
+
 
 import { supabaseAdmin } from "../config/supabase.js";
 import { z } from "zod";
@@ -211,3 +216,8 @@ apiRouter.use("/tasks", taskRouter);
 apiRouter.use("/ai", aiRouter);
 apiRouter.use("/memory", memoryRouter);
 apiRouter.use("/knowledge-ingestion", knowledgeIngestionRouter);
+apiRouter.use("/professional-profile", professionalProfileRouter);
+apiRouter.use("/agm-teams", agmTeamsRouter);
+apiRouter.use("/agm-workspace", agmWorkspaceRouter);
+apiRouter.use("/performance", performanceRouter);
+

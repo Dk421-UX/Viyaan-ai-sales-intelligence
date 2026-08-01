@@ -7,15 +7,23 @@ export class AdminController {
   constructor(private readonly adminService = new AdminService()) {}
 
   dashboard = async (req: Request, res: Response): Promise<void> => {
-    const workspaceId = req.auth?.workspace?.workspaceId;
-    if (!workspaceId) throw new UnauthorizedError();
-    sendSuccess(res, await this.adminService.getDashboard(workspaceId));
+    const workspace = req.auth?.workspace;
+    if (!workspace) throw new UnauthorizedError();
+    sendSuccess(res, await this.adminService.getDashboard(workspace.workspaceId, workspace.role, workspace.employeeId));
   };
 
   employees = async (req: Request, res: Response): Promise<void> => {
-    const workspaceId = req.auth?.workspace?.workspaceId;
-    if (!workspaceId) throw new UnauthorizedError();
-    sendSuccess(res, await this.adminService.getEmployees(workspaceId, String(req.query.search || "")));
+    const workspace = req.auth?.workspace;
+    if (!workspace) throw new UnauthorizedError();
+    sendSuccess(
+      res,
+      await this.adminService.getEmployees(
+        workspace.workspaceId,
+        workspace.role,
+        workspace.employeeId,
+        String(req.query.search || "")
+      )
+    );
   };
 
   updateEmployee = async (req: Request, res: Response): Promise<void> => {
@@ -31,9 +39,17 @@ export class AdminController {
   };
 
   customers = async (req: Request, res: Response): Promise<void> => {
-    const workspaceId = req.auth?.workspace?.workspaceId;
-    if (!workspaceId) throw new UnauthorizedError();
-    sendSuccess(res, await this.adminService.getCustomers(workspaceId, String(req.query.search || "")));
+    const workspace = req.auth?.workspace;
+    if (!workspace) throw new UnauthorizedError();
+    sendSuccess(
+      res,
+      await this.adminService.getCustomers(
+        workspace.workspaceId,
+        workspace.role,
+        workspace.employeeId,
+        String(req.query.search || "")
+      )
+    );
   };
 
   deleteCustomer = async (req: Request, res: Response): Promise<void> => {
@@ -43,9 +59,17 @@ export class AdminController {
   };
 
   conversations = async (req: Request, res: Response): Promise<void> => {
-    const workspaceId = req.auth?.workspace?.workspaceId;
-    if (!workspaceId) throw new UnauthorizedError();
-    sendSuccess(res, await this.adminService.getConversations(workspaceId, String(req.query.search || "")));
+    const workspace = req.auth?.workspace;
+    if (!workspace) throw new UnauthorizedError();
+    sendSuccess(
+      res,
+      await this.adminService.getConversations(
+        workspace.workspaceId,
+        workspace.role,
+        workspace.employeeId,
+        String(req.query.search || "")
+      )
+    );
   };
 
   deleteConversation = async (req: Request, res: Response): Promise<void> => {
