@@ -1,5 +1,7 @@
 import { PerformanceRepository, KpiRecord, PerformanceRecord } from "./performance.repository.js";
 import { AppError, NotFoundError } from "../../utils/errors.js";
+import { evaluateFunnelHealth } from "./funnel-rules.js";
+
 
 // Helper to map KPI category to performance entry database column
 const KPI_COLUMN_MAP: Record<string, keyof PerformanceRecord> = {
@@ -196,10 +198,33 @@ export class PerformanceService {
   }
 
   private computeScoreForEntry(entry: PerformanceRecord, kpis: KpiRecord[]) {
-    let sumWeightedScores = 0;
-    let sumWeights = 0;
-    const kpiBreakdown: Record<string, any> = {};
+    // 1. Extract targets for the funnel stages
+    const targets = {
+      calls: kpis.find(k => k.category === "calls")?.target_value ?? 30,
+      meetings: kpis.find(k => k.category === "meetings")?.target_value ?? 3,
+      site_visits: kpis.find(k => k.category === "site_visits")?.target_value ?? 1,
+      bookings: kpis.find(k => k.category === "bookings")?.target_value ?? 1,
+      follow_ups: kpis.find(k => k.category === "follow_ups")?.target_value ?? 10
+    };
 
+    // 2. Extract metrics
+    const metrics = {
+      calls: Number(entry.calls ?? 0),
+      meetings: Number(entry.meetings ?? 0),
+      site_visits: Number(entry.site_visits ?? 0),
+      re_visits: Number(entry.re_visits ?? 0),
+      walk_ins: Number(entry.walk_ins ?? 0),
+      drops: Number(entry.drops ?? 0),
+      rnr: Number(entry.rnr ?? 0),
+      bookings: Number(entry.bookings ?? 0),
+      follow_ups: Number(entry.follow_ups ?? 0)
+    };
+
+    // 3. Evaluate funnel health
+    const evaluation = evaluateFunnelHealth(metrics, targets);
+
+    // 4. Build standard kpiBreakdown to keep data format matching exactly as before
+    const kpiBreakdown: Record<string, any> = {};
     for (const kpi of kpis) {
       const col = KPI_COLUMN_MAP[kpi.category];
       if (!col) continue;
@@ -208,12 +233,9 @@ export class PerformanceService {
       const target = Number(kpi.target_value);
       const weight = Number(kpi.weight);
 
-      // Achievement ratio capped at 100% (1.0)
+      // Keep original achievement and score format for individual KPI display
       const achievement = target > 0 ? Math.min(1.0, actual / target) : 1.0;
       const weightedScore = achievement * weight;
-
-      sumWeightedScores += weightedScore;
-      sumWeights += weight;
 
       kpiBreakdown[kpi.kpi_name] = {
         category: kpi.category,
@@ -225,10 +247,8 @@ export class PerformanceService {
       };
     }
 
-    const overallScore = sumWeights > 0 ? Math.round((sumWeightedScores / sumWeights) * 10000) / 100 : 0;
-
     return {
-      overallScore,
+      overallScore: evaluation.score,
       kpiBreakdown
     };
   }

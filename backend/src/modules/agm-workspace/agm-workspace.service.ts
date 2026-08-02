@@ -2,6 +2,8 @@ import { AgmWorkspaceRepository } from "./agm-workspace.repository.js";
 import { ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import { supabaseAdmin } from "../../config/supabase.js";
 import { AiService } from "../ai/ai.service.js";
+import { evaluateFunnelHealth } from "../performance/funnel-rules.js";
+
 
 function getWeekStartEnd(dateStr: string) {
   const d = new Date(dateStr);
@@ -27,19 +29,55 @@ function getMonthStartEnd(dateStr: string) {
 }
 
 function fallbackDashboardInsights(stats: {
+  totalCalls: number;
+  totalMeetings: number;
+  totalSiteVisits: number;
+  totalBookings: number;
+  totalFollowUps: number;
   targetAchievement: number;
   pendingEntriesCount: number;
   weeklyAverageScore: number;
   topPerformer: string;
 }) {
+  const targets = {
+    calls: 30,
+    meetings: 3,
+    site_visits: 1,
+    bookings: 1,
+    follow_ups: 10
+  };
+
+  const metrics = {
+    calls: stats.totalCalls,
+    meetings: stats.totalMeetings,
+    site_visits: stats.totalSiteVisits,
+    bookings: stats.totalBookings,
+    follow_ups: stats.totalFollowUps
+  };
+
+  const evaluation = evaluateFunnelHealth(metrics, targets);
+
   const insights = [
-    `Revenue target achievement is currently at ${stats.targetAchievement}%.`,
-    `${stats.pendingEntriesCount} team members have pending daily submissions today.`,
-    `Team average performance is at ${stats.weeklyAverageScore}% this week.`
+    `Team Funnel Status: ${evaluation.level}.`,
+    `Funnel Health Score is at ${evaluation.score}%.`
   ];
-  if (stats.topPerformer) {
-    insights.push(`Top performer is ${stats.topPerformer} for the current month.`);
+
+  if (evaluation.warnings.includes("Unusual progression")) {
+    insights.push("Unusual team progression observed. Recommend AGM review.");
+  } else if (evaluation.warnings.includes("Weak closing")) {
+    insights.push("Site visit engagement exists but booking closing performance is weak. Follow-up improvement required.");
+  } else if (evaluation.warnings.includes("Inconsistent progression")) {
+    insights.push("Team business progression is inconsistent. Monitor activity relationship.");
+  } else if (evaluation.warnings.includes("Progression stopped")) {
+    insights.push("Customer progression has stopped at the top funnel. Closing support required.");
+  } else {
+    insights.push("Team customer progression remains healthy across all stages.");
   }
+
+  if (stats.pendingEntriesCount > 0) {
+    insights.push(`${stats.pendingEntriesCount} team members have pending daily submissions today.`);
+  }
+
   return insights;
 }
 
