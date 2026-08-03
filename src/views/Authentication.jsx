@@ -3,16 +3,8 @@ import { ViyaanLogo, NovaLogo } from '../components/Logos';
 import { API_BASE_URL, getEmployeeSession, persistEmployeeSession } from '../lib/api';
 
 const EMPLOYEE_POSITIONS = [
-  'Sales Executive',
-  'Senior Sales Executive',
   'Sales Manager',
-  'Assistant General Manager',
-  'Admin',
-  'Super Admin',
-  'CRM Executive',
-  'Marketing Executive',
-  'Architect',
-  'Project Engineer'
+  'AGM'
 ];
 
 function getOrCreateDeviceId() {

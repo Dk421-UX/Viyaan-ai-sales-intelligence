@@ -34,11 +34,24 @@ const ADMIN_SESSION_PERMISSIONS = [
   "workspaces:write"
 ];
 
-function roleForPosition(position: string): RoleCode {
-  const normalized = position.toLowerCase();
-  if (normalized.includes("super admin")) return "owner";
-  if (["admin", "director"].some((keyword) => normalized.includes(keyword))) return "admin";
-  if (normalized.includes("manager")) return "manager";
+export function resolveRoleFromDesignation(position: string): RoleCode {
+  const normalized = position.trim();
+  
+  if (normalized === "Sales Manager") return "employee";
+  if (normalized === "AGM") return "manager";
+  if (normalized === "Assistant General Manager") return "manager";
+  if (normalized === "Admin") return "admin";
+  if (normalized === "Super Admin") return "owner";
+  if (normalized === "Director") return "admin";
+  
+  const lower = normalized.toLowerCase();
+  if (lower === "sales manager") return "employee";
+  if (lower === "agm") return "manager";
+  if (lower === "assistant general manager") return "manager";
+  if (lower === "admin") return "admin";
+  if (lower === "super admin") return "owner";
+  if (lower === "director") return "admin";
+  
   return "employee";
 }
 
@@ -52,8 +65,48 @@ function permissionsForRole(role: RoleCode) {
 export class EmployeeService {
   constructor(private readonly employeeRepository = new EmployeeRepository()) {}
 
-  createEmployee(workspaceId: string, input: EmployeeCreateInput) {
-    return this.employeeRepository.create(workspaceId, input);
+  async syncInconsistentEmployees(workspaceId: string): Promise<void> {
+    try {
+      const { items } = await this.employeeRepository.list(workspaceId, { page: 1, pageSize: 1000 });
+      
+      const { data: roles, error } = await supabaseAdmin
+        .from("employee_workspace_roles")
+        .select("employee_id, role_code")
+        .eq("workspace_id", workspaceId);
+      
+      if (error) {
+        console.error("Failed to query employee_workspace_roles in sync:", error);
+        return;
+      }
+      
+      const roleMap = new Map<string, string>();
+      roles?.forEach((r) => roleMap.set(r.employee_id, r.role_code));
+      
+      for (const emp of items) {
+        if (!emp.designation) continue;
+        const expectedRole = resolveRoleFromDesignation(emp.designation);
+        const currentRole = roleMap.get(emp.id);
+        
+        if (currentRole !== expectedRole) {
+          const permissions = permissionsForRole(expectedRole);
+          await this.employeeRepository.ensureInternalRole(
+            workspaceId,
+            emp.id,
+            emp.user_id || emp.id,
+            expectedRole,
+            permissions
+          );
+        }
+      }
+    } catch (err) {
+      console.error("Failed to sync inconsistent employees:", err);
+    }
+  }
+
+  async createEmployee(workspaceId: string, input: EmployeeCreateInput) {
+    const employee = await this.employeeRepository.create(workspaceId, input);
+    await this.syncInconsistentEmployees(workspaceId);
+    return employee;
   }
 
   listEmployees(workspaceId: string, query: EmployeeListQuery) {
@@ -64,8 +117,21 @@ export class EmployeeService {
     return this.employeeRepository.updateStatus(workspaceId, id, status);
   }
 
-  updateEmployeeProfile(workspaceId: string, id: string, fields: Record<string, any>) {
-    return this.employeeRepository.updateProfile(workspaceId, id, fields);
+  async updateEmployeeProfile(workspaceId: string, id: string, fields: Record<string, any>) {
+    const employee = await this.employeeRepository.updateProfile(workspaceId, id, fields);
+    if (fields.designation !== undefined) {
+      const role = resolveRoleFromDesignation(employee.designation || fields.designation);
+      const permissions = permissionsForRole(role);
+      await this.employeeRepository.ensureInternalRole(
+        workspaceId,
+        employee.id,
+        employee.user_id || employee.id,
+        role,
+        permissions
+      );
+      await this.syncInconsistentEmployees(workspaceId);
+    }
+    return employee;
   }
 
   deleteEmployee(workspaceId: string, id: string) {
@@ -95,15 +161,36 @@ export class EmployeeService {
     }
 
     const employee = result.employee!;
-    const role = roleForPosition(employee.designation || input.position);
-    const permissions = permissionsForRole(role);
-    await this.employeeRepository.ensureInternalRole(
-      workspace.id,
-      employee.id,
-      employee.user_id || employee.id,
-      role,
-      permissions
-    );
+    
+    // Check if the employee already has a role mapping in employee_workspace_roles
+    const { data: roleRow } = await supabaseAdmin
+      .from("employee_workspace_roles")
+      .select("role_code, permissions")
+      .eq("workspace_id", workspace.id)
+      .eq("employee_id", employee.id)
+      .maybeSingle();
+
+    let role: RoleCode;
+    let permissions: string[];
+
+    if (!roleRow) {
+      // New Employee Creation / Initialization flow (first-time login)
+      role = resolveRoleFromDesignation(employee.designation || input.position);
+      permissions = permissionsForRole(role);
+      await this.employeeRepository.ensureInternalRole(
+        workspace.id,
+        employee.id,
+        employee.user_id || employee.id,
+        role,
+        permissions
+      );
+      // Run sync during Employee Creation
+      await this.syncInconsistentEmployees(workspace.id);
+    } else {
+      // Existing Employee Login flow - strictly read-only, no database writes!
+      role = roleRow.role_code as RoleCode;
+      permissions = roleRow.permissions || permissionsForRole(role);
+    }
 
     const sessionPayload: InternalSessionPayload = {
       userId: employee.user_id || employee.id,
@@ -142,13 +229,8 @@ export class EmployeeService {
           .is("deleted_at", null)
           .maybeSingle();
 
-        if (matchedTeam && !matchedTeam.assigned_agm_user_id) {
-          await supabaseAdmin
-            .from("agm_teams")
-            .update({ assigned_agm_user_id: employee.id })
-            .eq("id", matchedTeam.id);
-          
-          team = { ...matchedTeam, assigned_agm_user_id: employee.id };
+        if (matchedTeam) {
+          team = matchedTeam;
         }
       }
 

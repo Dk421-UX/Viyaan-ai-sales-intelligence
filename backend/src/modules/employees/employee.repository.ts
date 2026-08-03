@@ -148,30 +148,22 @@ export class EmployeeRepository extends SupabaseRepository {
         if (emp.status === 'disabled' || emp.status === 'inactive') {
           throw new ForbiddenError('Your account has been disabled. Contact your administrator.');
         }
-        let code = emp.employee_code;
-        const updatePayload: Record<string, any> = { last_login: new Date().toISOString() };
-        if (!code) {
-          code = `EMP-${String(Math.floor(Math.random() * 1000000)).padStart(6, "0")}`;
-          updatePayload.employee_code = code;
-          emp.employee_code = code;
+        
+        // Zero database writes during login for existing employees:
+        // Populate missing fields in-memory only.
+        if (!emp.employee_code) {
+          emp.employee_code = `EMP-${String(Math.floor(Math.random() * 1000000)).padStart(6, "0")}`;
         }
         if (!emp.designation) {
-          updatePayload.designation = input.position;
           emp.designation = input.position;
         }
         if (!emp.department) {
-          updatePayload.department = input.department ?? "Sales";
           emp.department = input.department ?? "Sales";
         }
         if (!emp.branch) {
-          updatePayload.branch = input.office ?? "Head Office";
           emp.branch = input.office ?? "Head Office";
         }
         
-        await this.db
-          .from("employees")
-          .update(updatePayload)
-          .eq("id", emp.id);
         return { status: "single", employee: emp };
       }
     }
@@ -194,18 +186,13 @@ export class EmployeeRepository extends SupabaseRepository {
       if (exactMatch.status === 'disabled' || exactMatch.status === 'inactive') {
         throw new ForbiddenError('Your account has been disabled. Contact your administrator.');
       }
-      let code = exactMatch.employee_code;
-      const updatePayload: Record<string, any> = { last_login: new Date().toISOString() };
-      if (!code) {
-        code = `EMP-${String(Math.floor(Math.random() * 1000000)).padStart(6, "0")}`;
-        updatePayload.employee_code = code;
-        exactMatch.employee_code = code;
+      
+      // Zero database writes during login for existing employees:
+      // Populate missing code in-memory only.
+      if (!exactMatch.employee_code) {
+        exactMatch.employee_code = `EMP-${String(Math.floor(Math.random() * 1000000)).padStart(6, "0")}`;
       }
       
-      await this.db
-        .from("employees")
-        .update(updatePayload)
-        .eq("id", exactMatch.id);
       return { status: "single", employee: exactMatch };
     }
 
@@ -221,15 +208,10 @@ export class EmployeeRepository extends SupabaseRepository {
     // Filter to only active employees
     const activeMatches = (matches ?? []).filter(m => m.status !== 'disabled' && m.status !== 'inactive');
     if (activeMatches.length > 0) {
-      // Self-heal matches lacking employee_code on the fly
+      // Self-heal matches lacking employee_code on the fly in-memory
       for (const m of activeMatches) {
         if (!m.employee_code) {
-          const code = `EMP-${String(Math.floor(Math.random() * 1000000)).padStart(6, "0")}`;
-          await this.db
-            .from("employees")
-            .update({ employee_code: code })
-            .eq("id", m.id);
-          m.employee_code = code;
+          m.employee_code = `EMP-${String(Math.floor(Math.random() * 1000000)).padStart(6, "0")}`;
         }
       }
       return { status: "multiple", matches: activeMatches as EmployeeRecord[] };
