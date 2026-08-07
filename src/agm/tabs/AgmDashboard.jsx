@@ -295,6 +295,139 @@ export default function AgmDashboard({
         </div>
       </div>
 
+      {/* ── NOVA CUSTOMER EXPERIENCE INTELLIGENCE ── */}
+      {summary?.customerIntelligence && (
+        <div className="agm-stack" style={{ gap: 'var(--sp-2)' }}>
+          <div className="agm-section-header">
+            <h4 className="agm-section-header__title">✨ Nova Customer Experience</h4>
+            <p className="agm-section-header__sub">Aggregated customer satisfaction and buying intent statistics.</p>
+          </div>
+
+          <div className="agm-stat-grid">
+            <div className="content-card agm-stat-card">
+              <div className="agm-stat-card__header">
+                <span className="agm-stat-card__label">Total Reviews</span>
+                <span className="agm-badge agm-badge--completed">Total</span>
+              </div>
+              <h3 className="agm-stat-card__value" style={{ color: 'var(--status-success)' }}>
+                {summary.customerIntelligence.totalPulseSubmissions || 0} Responses
+              </h3>
+            </div>
+
+            <div className="content-card agm-stat-card">
+              <div className="agm-stat-card__header">
+                <span className="agm-stat-card__label">Average Experience</span>
+                <span className="agm-badge agm-badge--accent">Rating</span>
+              </div>
+              <h3 className="agm-stat-card__value">
+                {summary.customerIntelligence.averageExperienceRating || 'N/A'} {summary.customerIntelligence.averageExperienceRating ? '★' : ''}
+              </h3>
+            </div>
+
+            <div className="content-card agm-stat-card">
+              <div className="agm-stat-card__header">
+                <span className="agm-stat-card__label">Customers Requesting Follow-up</span>
+                <span className="agm-badge agm-badge--pending">Requires Action</span>
+              </div>
+              <h3 className="agm-stat-card__value" style={{ color: summary.customerIntelligence.followUpRequestsCount > 0 ? 'var(--status-error)' : 'var(--text-primary)' }}>
+                {summary.customerIntelligence.followUpRequestsCount || 0} Customers
+              </h3>
+            </div>
+
+            <div className="content-card agm-stat-card">
+              <div className="agm-stat-card__header">
+                <span className="agm-stat-card__label">High Priority Customers</span>
+                <span className="agm-badge agm-badge--accent">High / Med / Low</span>
+              </div>
+              <div style={{ display: 'flex', gap: 12, marginTop: 8, fontSize: '12px', fontWeight: 800 }}>
+                <span style={{ color: 'var(--status-error)' }}>🔴 {summary.customerIntelligence.highPriorityCount || 0}</span>
+                <span style={{ color: 'var(--status-warning)' }}>🟡 {summary.customerIntelligence.mediumPriorityCount || 0}</span>
+                <span style={{ color: 'var(--status-success)' }}>🟢 {summary.customerIntelligence.lowPriorityCount || 0}</span>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 'var(--sp-4)' }}>
+            {/* Purchase Timelines Distribution */}
+            <div className="content-card">
+              <h5 style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-tertiary)', textTransform: 'uppercase', marginBottom: 12 }}>
+                Purchase Timeline Distribution
+              </h5>
+              {Object.keys(summary.customerIntelligence.timelineCounts).length === 0 ? (
+                <p style={{ fontSize: 11, color: 'var(--text-tertiary)', margin: 0 }}>No timeline logs recorded yet.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {Object.entries(summary.customerIntelligence.timelineCounts).map(([timeline, count]) => (
+                    <div key={timeline} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                      <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{timeline}</span>
+                      <span className="agm-badge agm-badge--accent">{count} customer(s)</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Concerns Distribution */}
+            <div className="content-card">
+              <h5 style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-tertiary)', textTransform: 'uppercase', marginBottom: 12 }}>
+                Top Decision Factors
+              </h5>
+              {Object.keys(summary.customerIntelligence.concernCounts).length === 0 ? (
+                <p style={{ fontSize: 11, color: 'var(--text-tertiary)', margin: 0 }}>No concerns logged yet.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {Object.entries(summary.customerIntelligence.concernCounts).map(([concern, count]) => (
+                    <div key={concern} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
+                      <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>⚠️ {concern}</span>
+                      <span className="agm-badge agm-badge--pending">{count} customer(s)</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Recent Customer Intelligence Entries */}
+          <div className="content-card">
+            <h5 style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-tertiary)', textTransform: 'uppercase', marginBottom: 12 }}>
+              Recent Reviews
+            </h5>
+            {summary.customerIntelligence.recentCustomerIntelligence.length === 0 ? (
+              <p style={{ fontSize: 11, color: 'var(--text-tertiary)', margin: 0 }}>No recent feedback submissions recorded.</p>
+            ) : (
+              <div className="agm-stack" style={{ gap: 0 }}>
+                {summary.customerIntelligence.recentCustomerIntelligence.map((intel) => (
+                  <div key={intel.id} className="agm-list-row" style={{ padding: '10px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="agm-list-row__name" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span>👤 {intel.customerName}</span>
+                        <span style={{ fontSize: 9, padding: '1px 4px', borderRadius: 4, background: intel.priority === 'High' ? 'rgba(239,68,68,0.08)' : intel.priority === 'Medium' ? 'rgba(245,158,11,0.08)' : 'rgba(16,185,129,0.08)', color: intel.priority === 'High' ? 'var(--status-error)' : intel.priority === 'Medium' ? 'var(--status-warning)' : 'var(--status-success)' }}>
+                          {intel.priority}
+                        </span>
+                      </div>
+                      <span className="agm-list-row__sub" style={{ fontSize: 9, display: 'block', marginTop: 2 }}>
+                        Timeline: {intel.timeline} · Concern: {intel.concern}
+                      </span>
+                      <span style={{ fontSize: 9, color: 'var(--status-success)', display: 'block', marginTop: 2, fontWeight: 700 }}>
+                        💡 Rec: {intel.recommendedAction}
+                      </span>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent-primary)' }}>
+                        {intel.rating} ★
+                      </span>
+                      <span style={{ fontSize: 8, color: 'var(--text-tertiary)', display: 'block', marginTop: 2 }}>
+                        {new Date(intel.submittedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ── 4. AI INSIGHTS ── */}
       {summary?.aiInsights && summary.aiInsights.length > 0 && (
         <div className="agm-stack" style={{ gap: 'var(--sp-2)' }}>

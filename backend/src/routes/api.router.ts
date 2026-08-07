@@ -15,6 +15,7 @@ import { professionalProfileRouter } from "../modules/professional-profile/profe
 import { agmTeamsRouter } from "../modules/agm-teams/agm-teams.routes.js";
 import { agmWorkspaceRouter } from "../modules/agm-workspace/agm-workspace.routes.js";
 import { performanceRouter } from "../modules/performance/performance.routes.js";
+import { customerPulseRouter } from "../modules/customer-pulse/customer-pulse.routes.js";
 
 
 import { supabaseAdmin } from "../config/supabase.js";
@@ -220,4 +221,4 @@ apiRouter.use("/professional-profile", professionalProfileRouter);
 apiRouter.use("/agm-teams", agmTeamsRouter);
 apiRouter.use("/agm-workspace", agmWorkspaceRouter);
 apiRouter.use("/performance", performanceRouter);
-
+apiRouter.use("/customer-pulse", customerPulseRouter);

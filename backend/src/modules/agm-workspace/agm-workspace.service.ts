@@ -432,6 +432,90 @@ export class AgmWorkspaceService {
       })
     );
 
+    // --- Aggregated Customer Feedback Intelligence segment ---
+    const { data: pulseSessions, error: pulseErr } = await supabaseAdmin
+      .from("customer_pulse_sessions")
+      .select(`
+        id,
+        status,
+        submitted_at,
+        customers(id, display_name),
+        customer_pulse_summary(summary_data)
+      `)
+      .in("employee_id", memberIds)
+      .eq("status", "submitted");
+
+    let totalPulseSubmissions = 0;
+    let averageExperienceRating = 0;
+    let highPriorityCount = 0;
+    let mediumPriorityCount = 0;
+    let lowPriorityCount = 0;
+    let followUpRequestsCount = 0;
+    const concernCounts: Record<string, number> = {};
+    const timelineCounts: Record<string, number> = {};
+    const recentCustomerIntelligence: any[] = [];
+
+    if (!pulseErr && pulseSessions && pulseSessions.length > 0) {
+      totalPulseSubmissions = pulseSessions.length;
+      let totalRating = 0;
+      let ratingCount = 0;
+
+      const sortedSessions = [...pulseSessions].sort((a, b) => {
+        return new Date(b.submitted_at ?? 0).getTime() - new Date(a.submitted_at ?? 0).getTime();
+      });
+
+      sortedSessions.forEach((session: any) => {
+        const summaryArr = session.customer_pulse_summary;
+        const summary = Array.isArray(summaryArr) ? summaryArr[0] : summaryArr;
+        const data = summary?.summary_data;
+
+        if (data) {
+          const rating = Number(data.overall_satisfaction);
+          if (!isNaN(rating)) {
+            totalRating += rating;
+            ratingCount++;
+          }
+
+          const p = data.follow_up_priority;
+          if (p === "High") highPriorityCount++;
+          else if (p === "Medium") mediumPriorityCount++;
+          else if (p === "Low") lowPriorityCount++;
+
+          if (data.contact_preference === true) {
+            followUpRequestsCount++;
+          }
+
+          const concern = data.primary_concern;
+          if (concern && concern !== "None") {
+            concernCounts[concern] = (concernCounts[concern] || 0) + 1;
+          }
+
+          const timeline = data.purchase_timeline;
+          if (timeline) {
+            timelineCounts[timeline] = (timelineCounts[timeline] || 0) + 1;
+          }
+
+          if (recentCustomerIntelligence.length < 5) {
+            recentCustomerIntelligence.push({
+              id: session.id,
+              customerName: session.customers?.display_name ?? "Customer",
+              submittedAt: session.submitted_at,
+              rating: rating || 5,
+              interest: data.interest_level || "Interested",
+              timeline: timeline || "Later",
+              concern: concern || "None",
+              priority: p || "Medium",
+              recommendedAction: data.recommended_action || ""
+            });
+          }
+        }
+      });
+
+      if (ratingCount > 0) {
+        averageExperienceRating = Math.round((totalRating / ratingCount) * 10) / 10;
+      }
+    }
+
     // 3. Generate AI insights from dashboard summary stats.
     // Dashboard metrics are business-critical; AI insights are helpful but non-blocking.
     const insightStats = {
@@ -486,7 +570,18 @@ export class AgmWorkspaceService {
       performanceTrend,
       recentActivities,
       aiInsights,
-      recentlyUpdatedProfiles: recentlyUpdated
+      recentlyUpdatedProfiles: recentlyUpdated,
+      customerIntelligence: {
+        totalPulseSubmissions,
+        averageExperienceRating,
+        highPriorityCount,
+        mediumPriorityCount,
+        lowPriorityCount,
+        followUpRequestsCount,
+        concernCounts,
+        timelineCounts,
+        recentCustomerIntelligence
+      }
     };
   }
 

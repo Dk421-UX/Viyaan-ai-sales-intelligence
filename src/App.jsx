@@ -15,6 +15,7 @@ import ProfessionalProfile from './views/ProfessionalProfile';
 import PerformanceDashboard from './views/PerformanceDashboard';
 import EmployeeTeamSelection from './components/EmployeeTeamSelection';
 import AgmWorkspace from './views/AgmWorkspace';
+import CustomerPulsePublicPage from './customer-pulse/CustomerPulsePublicPage';
 import { ViyaanLogo, NovaLogo } from './components/Logos';
 import { apiRequest, clearEmployeeSession, getEmployeeSession } from './lib/api';
 import './styles/design-tokens.css';
@@ -419,11 +420,17 @@ function MainAppShell() {
 }
 
 export default function App() {
+  const customerPulseMatch = window.location.pathname.match(/^\/customer-pulse\/([^/]+)$/);
+
   return (
     <ThemeProvider>
       <SalesProvider>
         <AIProvider>
-          <MainAppShell />
+          {customerPulseMatch ? (
+            <CustomerPulsePublicPage token={decodeURIComponent(customerPulseMatch[1])} />
+          ) : (
+            <MainAppShell />
+          )}
         </AIProvider>
       </SalesProvider>
     </ThemeProvider>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useSales } from '../context/SalesContext';
-import { API_BASE_URL, authHeaders } from '../lib/api';
+import CustomerPulseQrModal from '../customer-pulse/CustomerPulseQrModal';
+import { API_BASE_URL, apiRequest, authHeaders } from '../lib/api';
 
 function asArray(value) {
   if (Array.isArray(value)) return value;
@@ -67,6 +68,9 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
   const [visitAccuracy, setVisitAccuracy] = useState("");
   const [visitPhotoUrl, setVisitPhotoUrl] = useState("");
   const [visitSignatureUrl, setVisitSignatureUrl] = useState("");
+  const [pulseGeneratingVisitId, setPulseGeneratingVisitId] = useState(null);
+  const [pulseQr, setPulseQr] = useState(null);
+  const [pulseSummary, setPulseSummary] = useState(null);
 
   // Prefill phone number when customer loads
   useEffect(() => {
@@ -225,6 +229,24 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
     }
   };
 
+  const handleGeneratePulseQr = async (visit) => {
+    setPulseGeneratingVisitId(visit.id);
+    try {
+      const result = await apiRequest('/customer-pulse/session', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId,
+          siteVisitId: visit.id
+        })
+      });
+      setPulseQr(result);
+    } catch (err) {
+      alert(err.message || 'Failed to generate Customer Pulse QR.');
+    } finally {
+      setPulseGeneratingVisitId(null);
+    }
+  };
+
   // Form states for customer interaction (Sales Intelligence)
 
   const [showInteractionForm, setShowInteractionForm] = useState(false);
@@ -379,6 +401,15 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
       const allTasks = asArray(tasksJson.data);
       setTasks(allTasks.filter(t => t.customer_id === customerId));
 
+      // 5. Fetch Customer Pulse summary
+      const pulseRes = await fetch(`${API_BASE_URL}/customer-pulse/customer/${customerId}`, { headers: authHeaders() });
+      if (pulseRes.ok) {
+        const pulseJson = await pulseRes.json().catch(() => ({}));
+        setPulseSummary(pulseJson.data || null);
+      } else {
+        setPulseSummary(null);
+      }
+
     } catch (err) {
       console.error(err);
       setError(err.message || 'Failed to sync customer details.');
@@ -516,6 +547,14 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
     return latestAnalysis.recommendedNextAction || latestAnalysis.nextBestAction || null;
   }, [conversations]);
 
+  // Must be declared here (before any early returns) to satisfy React Rules of Hooks.
+  const summaryObj = useMemo(() => {
+    if (!pulseSummary) return null;
+    const summary = pulseSummary.customer_pulse_summary;
+    if (Array.isArray(summary)) return summary[0];
+    return summary;
+  }, [pulseSummary]);
+
   const formatWhen = (value) => {
     if (!value) return '';
     const date = new Date(value);
@@ -543,6 +582,12 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
 
   return (
     <div className="animate-slide-up" style={containerStyle}>
+      <CustomerPulseQrModal 
+        pulse={pulseQr} 
+        customerName={customer?.display_name} 
+        customerPhone={customer?.phone} 
+        onClose={() => setPulseQr(null)} 
+      />
       {/* Header */}
       <div style={headerStyle}>
         <button onClick={onBack} style={backButtonStyle}>
@@ -599,61 +644,39 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
             <span style={{ fontSize: 10, color: 'var(--text-tertiary)' }}>Select activity type to record and process database entries.</span>
           </div>
 
-          <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
-            <button
-              type="button"
-              onClick={() => setFormTab("general")}
-              style={{
-                padding: '6px 12px',
-                background: formTab === 'general' ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
-                border: '1px solid var(--border-strong)',
-                color: formTab === 'general' ? 'white' : 'var(--text-primary)',
-                borderRadius: 'var(--radius-xs)',
-                fontWeight: 800,
-                fontSize: 10,
-                cursor: 'pointer'
-              }}
-            >
-              📝 General Notes
-            </button>
-            <button
-              type="button"
-              onClick={() => setFormTab("call")}
-              style={{
-                padding: '6px 12px',
-                background: formTab === 'call' ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
-                border: '1px solid var(--border-strong)',
-                color: formTab === 'call' ? 'white' : 'var(--text-primary)',
-                borderRadius: 'var(--radius-xs)',
-                fontWeight: 800,
-                fontSize: 10,
-                cursor: 'pointer'
-              }}
-            >
-              Phone
-            </button>
-            <button
-              type="button"
-              onClick={() => setFormTab("site_visit")}
-              style={{
-                padding: '6px 12px',
-                background: formTab === 'site_visit' ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
-                border: '1px solid var(--border-strong)',
-                color: formTab === 'site_visit' ? 'white' : 'var(--text-primary)',
-                borderRadius: 'var(--radius-xs)',
-                fontWeight: 800,
-                fontSize: 10,
-                cursor: 'pointer'
-              }}
-            >
-              Visit
-            </button>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+            {[
+              { key: 'general', label: '📝 General Notes' },
+              { key: 'call',    label: '📞 Phone Call' },
+              { key: 'site_visit', label: '🏠 Site Visit' }
+            ].map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFormTab(key)}
+                style={{
+                  height: 32,
+                  padding: '0 14px',
+                  background: formTab === key ? 'var(--accent-primary)' : 'var(--bg-surface-elevated)',
+                  border: formTab === key ? '1px solid var(--accent-primary)' : '1px solid var(--border-strong)',
+                  color: formTab === key ? '#FFFFFF' : 'var(--text-secondary)',
+                  borderRadius: 'var(--radius-xs)',
+                  fontWeight: 800,
+                  fontSize: 10,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {formTab === "general" && (
             <form onSubmit={handleInteractionSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px' }}>
               
               {/* Left Column: Notes & Details */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -877,30 +900,14 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
-              <button 
-                type="button" 
-                style={secondaryButtonStyle} 
-                onClick={() => setShowInteractionForm(false)}
-              >
-                Cancel
-              </button>
-              <button 
-                type="submit" 
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
+              <button type="button" style={secondaryButtonStyle} onClick={() => setShowInteractionForm(false)}>Cancel</button>
+              <button
+                type="submit"
                 disabled={interactionSubmitting}
-                style={{
-                  padding: '8px 24px',
-                  background: 'var(--text-primary)',
-                  color: 'var(--bg-surface)',
-                  border: 'none',
-                  borderRadius: 'var(--radius-xs)',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  opacity: interactionSubmitting ? 0.6 : 1
-                }}
+                style={formSubmitButtonStyle(interactionSubmitting)}
               >
-                {interactionSubmitting ? "Processing AI Analysis..." : "Save Interaction"}
+                {interactionSubmitting ? 'Processing...' : 'Save Interaction'}
               </button>
             </div>
           </form>
@@ -909,7 +916,7 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
           {/* Phone Call Activity Form */}
           {formTab === "call" && (
             <form onSubmit={handleCallSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>
                   Phone Number *
                   <input
@@ -992,10 +999,10 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
                 />
                 Follow-up required
               </label>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
                 <button type="button" style={secondaryButtonStyle} onClick={() => setShowInteractionForm(false)}>Cancel</button>
-                <button type="submit" disabled={interactionSubmitting} style={{ width: 'auto', padding: '8px 24px', background: 'var(--text-primary)', color: 'var(--bg-surface)', border: 'none', borderRadius: 'var(--radius-xs)', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}>
-                  {interactionSubmitting ? "Logging Activity..." : "Log Phone Call"}
+                <button type="submit" disabled={interactionSubmitting} style={formSubmitButtonStyle(interactionSubmitting)}>
+                  {interactionSubmitting ? 'Logging...' : 'Log Phone Call'}
                 </button>
               </div>
             </form>
@@ -1004,7 +1011,7 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
           {/* Site Visit Activity Form */}
           {formTab === "site_visit" && (
             <form onSubmit={handleSiteVisitSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>
                   Property / Project Name
                   <input
@@ -1102,10 +1109,10 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
                   placeholder="Describe details discussed during the property visit..."
                 />
               </label>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
                 <button type="button" style={secondaryButtonStyle} onClick={() => setShowInteractionForm(false)}>Cancel</button>
-                <button type="submit" disabled={interactionSubmitting} style={{ width: 'auto', padding: '8px 24px', background: 'var(--text-primary)', color: 'var(--bg-surface)', border: 'none', borderRadius: 'var(--radius-xs)', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}>
-                  {interactionSubmitting ? "Logging Activity..." : "Log Site Visit"}
+                <button type="submit" disabled={interactionSubmitting} style={formSubmitButtonStyle(interactionSubmitting)}>
+                  {interactionSubmitting ? 'Logging...' : 'Log Site Visit'}
                 </button>
               </div>
             </form>
@@ -1354,13 +1361,23 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
                     )}
 
                     {/* Verification Actions (Admin / AGM Only) */}
-                    {(sessionStorage.getItem('viyaan_user_role') === 'administrator' || sessionStorage.getItem('viyaan_user_role') === 'agm') && (
-                      <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                        <button onClick={() => handleVerifySiteVisit(visit.id, 'verified')} style={{ padding: '3px 8px', fontSize: '9px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--status-success, #10B981)', color: 'var(--status-success, #10B981)', borderRadius: 4, cursor: 'pointer', fontWeight: 800 }}>Verify</button>
-                        <button onClick={() => handleVerifySiteVisit(visit.id, 'rejected')} style={{ padding: '3px 8px', fontSize: '9px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid var(--status-error, #EF4444)', color: 'var(--status-error, #EF4444)', borderRadius: 4, cursor: 'pointer', fontWeight: 800 }}>Reject</button>
-                        <button onClick={() => handleVerifySiteVisit(visit.id, 'flagged')} style={{ padding: '3px 8px', fontSize: '9px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid var(--status-warning, #F59E0B)', color: 'var(--status-warning, #F59E0B)', borderRadius: 4, cursor: 'pointer', fontWeight: 800 }}>Flag</button>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleGeneratePulseQr(visit)}
+                        disabled={pulseGeneratingVisitId === visit.id}
+                        style={{ padding: '5px 10px', fontSize: '9px', background: 'var(--accent-primary-alpha)', border: '1px solid var(--accent-primary)', color: 'var(--accent-primary)', borderRadius: 4, cursor: pulseGeneratingVisitId === visit.id ? 'wait' : 'pointer', fontWeight: 800 }}
+                      >
+                        {pulseGeneratingVisitId === visit.id ? 'Generating Review...' : 'Send Customer Review'}
+                      </button>
+                      {(sessionStorage.getItem('viyaan_user_role') === 'administrator' || sessionStorage.getItem('viyaan_user_role') === 'agm') && (
+                        <>
+                          <button onClick={() => handleVerifySiteVisit(visit.id, 'verified')} style={{ padding: '3px 8px', fontSize: '9px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--status-success, #10B981)', color: 'var(--status-success, #10B981)', borderRadius: 4, cursor: 'pointer', fontWeight: 800 }}>Verify</button>
+                          <button onClick={() => handleVerifySiteVisit(visit.id, 'rejected')} style={{ padding: '3px 8px', fontSize: '9px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid var(--status-error, #EF4444)', color: 'var(--status-error, #EF4444)', borderRadius: 4, cursor: 'pointer', fontWeight: 800 }}>Reject</button>
+                          <button onClick={() => handleVerifySiteVisit(visit.id, 'flagged')} style={{ padding: '3px 8px', fontSize: '9px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid var(--status-warning, #F59E0B)', color: 'var(--status-warning, #F59E0B)', borderRadius: 4, cursor: 'pointer', fontWeight: 800 }}>Flag</button>
+                        </>
+                      )}
                       </div>
-                    )}
                   </div>
                 ))}
               </div>
@@ -1368,8 +1385,82 @@ export default function CustomerPage({ customerId, onBack, onOpenConversation })
           )}
         </div>
 
-        {/* Right Column: Insights & Tasks */}
         <div style={rightColStyle}>
+          {/* Customer Feedback Intelligence Summary Card */}
+          {summaryObj?.summary_data && (
+            <div className="content-card animate-slide-up" style={{ ...cardStyle, borderLeft: '4px solid var(--status-success, #10B981)', background: 'linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-surface-elevated) 100%)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ ...sectionTitleStyle, color: 'var(--status-success, #10B981)', borderBottom: 'none', paddingBottom: 0 }}>✨ Nova Customer Experience</h3>
+                <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', padding: '2px 6px', borderRadius: 4, background: summaryObj.summary_data.follow_up_priority === 'High' ? 'rgba(239, 68, 68, 0.1)' : summaryObj.summary_data.follow_up_priority === 'Medium' ? 'rgba(245, 158, 11, 0.1)' : 'rgba(16, 185, 129, 0.1)', color: summaryObj.summary_data.follow_up_priority === 'High' ? 'var(--status-error)' : summaryObj.summary_data.follow_up_priority === 'Medium' ? 'var(--status-warning)' : 'var(--status-success)' }}>
+                  {summaryObj.summary_data.follow_up_priority} Priority
+                </span>
+              </div>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '11px', marginTop: 8 }}>
+                <div>
+                  <span style={memoryLabelStyle}>Visit Experience</span>
+                  <div style={{ fontWeight: 800, color: 'var(--text-primary)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ color: '#FBBF24' }}>
+                      {'★'.repeat(summaryObj.summary_data.overall_satisfaction || 0)}
+                      {'☆'.repeat(5 - (summaryObj.summary_data.overall_satisfaction || 0))}
+                    </span>
+                    <span style={{ fontSize: '10px' }}>
+                      {summaryObj.summary_data.visit_rating ? summaryObj.summary_data.visit_rating.replace(/[\u263a-\u263f\ud83c-\ud83e\udc00-\udfff]/g, '').trim() : (summaryObj.summary_data.overall_satisfaction === 5 ? 'Excellent' : summaryObj.summary_data.overall_satisfaction === 4 ? 'Very Good' : 'Good')}
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <span style={memoryLabelStyle}>Buying Stage</span>
+                  <div style={{ fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
+                    {summaryObj.summary_data.buying_stage || "Exploring"}
+                  </div>
+                </div>
+                <div>
+                  <span style={memoryLabelStyle}>Timeline</span>
+                  <div style={{ fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
+                    {summaryObj.summary_data.purchase_timeline || "N/A"}
+                  </div>
+                </div>
+                <div>
+                  <span style={memoryLabelStyle}>Main Decision Factor</span>
+                  <div style={{ fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
+                    {summaryObj.summary_data.primary_concern || "N/A"}
+                  </div>
+                </div>
+                <div>
+                  <span style={memoryLabelStyle}>Preferred Contact</span>
+                  <div style={{ fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
+                    {summaryObj.summary_data.contact_preference || "N/A"}
+                  </div>
+                </div>
+                <div>
+                  <span style={memoryLabelStyle}>Confidence</span>
+                  <div style={{ fontWeight: 800, color: 'var(--text-primary)', marginTop: 2 }}>
+                    {Math.round((summaryObj.summary_data.confidence || 0.95) * 100)}%
+                  </div>
+                </div>
+
+                <div style={{ gridColumn: 'span 2', marginTop: 4, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+                  <span style={{ ...memoryLabelStyle, color: 'var(--status-success, #10B981)' }}>Recommended Action</span>
+                  <p style={{ ...recommendationStyle, marginTop: 4, color: 'var(--text-primary)', fontWeight: 700 }}>
+                    {summaryObj.summary_data.recommended_action || "No action recommended."}
+                  </p>
+                </div>
+
+                {summaryObj.summary_data.key_observations?.length > 0 && (
+                  <div style={{ gridColumn: 'span 2', marginTop: 4 }}>
+                    <span style={memoryLabelStyle}>Key Observations</span>
+                    <ul style={{ margin: '4px 0 0 0', paddingLeft: 14, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                      {summaryObj.summary_data.key_observations.map((obs, i) => (
+                        <li key={i}>{obs}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* AI Sales Intelligence Insights */}
           {salesHistory?.aiAnalyses && salesHistory.aiAnalyses.length > 0 && (
             <div className="content-card animate-slide-up" style={{ ...cardStyle, borderLeft: '4px solid var(--accent-primary)', background: 'linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-surface-elevated) 100%)' }}>
@@ -1716,3 +1807,8 @@ const arrowIconStyle = { fontSize: 13, color: 'var(--text-tertiary)' };
 
 const recRowStyle = { background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xs)', padding: '8px 10px', display: 'flex', alignItems: 'center' };
 const secondaryButtonStyle = { height: '36px', border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-xs)', background: 'var(--bg-surface-elevated)', color: 'var(--text-primary)', padding: '0 14px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' };
+const formSubmitButtonStyle = (disabled) => ({ height: '36px', padding: '0 22px', background: disabled ? 'var(--text-tertiary)' : 'var(--text-primary)', color: 'var(--bg-surface)', border: 'none', borderRadius: 'var(--radius-xs)', fontSize: '11px', fontWeight: 800, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.65 : 1, transition: 'all 0.15s ease', whiteSpace: 'nowrap' });
+
+const inputStyle = { width: '100%', minWidth: 0, height: 44, border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-xs)', background: 'var(--bg-surface)', color: 'var(--text-primary)', padding: '0 12px', fontSize: 'var(--fs-xs)', outline: 'none' };
+const selectStyle = { ...inputStyle, appearance: 'auto' };
+const textareaStyle = { ...inputStyle, height: 'auto', minHeight: '90px', padding: '10px 12px', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.45 };
