@@ -433,17 +433,21 @@ export class AgmWorkspaceService {
     );
 
     // --- Aggregated Customer Feedback Intelligence segment ---
+    // Guard: only include sessions whose customer still exists (not soft-deleted).
+    // This is a defence-in-depth filter; deleteCustomer() already hard-deletes pulse
+    // sessions, but this ensures stale orphan records are never counted regardless.
     const { data: pulseSessions, error: pulseErr } = await supabaseAdmin
       .from("customer_pulse_sessions")
       .select(`
         id,
         status,
         submitted_at,
-        customers(id, display_name),
+        customers!inner(id, display_name, deleted_at),
         customer_pulse_summary(summary_data)
       `)
       .in("employee_id", memberIds)
-      .eq("status", "submitted");
+      .eq("status", "submitted")
+      .is("customers.deleted_at", null);
 
     let totalPulseSubmissions = 0;
     let averageExperienceRating = 0;

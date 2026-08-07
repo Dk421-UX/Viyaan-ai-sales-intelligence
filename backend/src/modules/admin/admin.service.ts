@@ -246,6 +246,23 @@ export class AdminService {
   }
 
   async deleteCustomer(workspaceId: string, customerId: string) {
+    // ── Step 1: Hard-delete all Customer Pulse data for this customer ──────────
+    // The customers table uses a soft-delete pattern (deleted_at), so the DB-level
+    // ON DELETE CASCADE foreign keys on customer_pulse_sessions / customer_pulse_summary
+    // never fire automatically. We must explicitly purge pulse records here.
+    //
+    // Deletion order matters to satisfy FK constraints:
+    //   customer_pulse_sessions  →  (cascade) customer_pulse_answers
+    //   customer_pulse_sessions  →  (cascade) customer_pulse_summary
+    // So deleting sessions is sufficient — answers and summary will cascade.
+    const { error: pulseErr } = await this.db
+      .from("customer_pulse_sessions")
+      .delete()
+      .eq("customer_id", customerId);
+
+    if (pulseErr) throw new AppError(500, "ADMIN_CUSTOMER_DELETE_FAILED", `Failed to clean up pulse data: ${pulseErr.message}`);
+
+    // ── Step 2: Soft-delete the customer row itself ────────────────────────────
     const { error } = await this.db
       .from("customers")
       .update({ deleted_at: new Date().toISOString() })
