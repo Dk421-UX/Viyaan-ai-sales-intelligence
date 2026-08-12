@@ -90,3 +90,94 @@ export function renderTrendSparkline(trend = []) {
     </svg>
   );
 }
+
+/**
+ * getGpsStatus
+ * ------------
+ * Validates coordinates according to geographic limits.
+ */
+export function getGpsStatus(latitude, longitude) {
+  if (
+    latitude === null ||
+    latitude === undefined ||
+    latitude === '' ||
+    longitude === null ||
+    longitude === undefined ||
+    longitude === ''
+  ) {
+    return 'GPS Missing';
+  }
+
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+
+  if (
+    isNaN(lat) ||
+    isNaN(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return 'Invalid GPS';
+  }
+
+  return 'GPS Captured';
+}
+
+/**
+ * formatCoordinates
+ * -----------------
+ * Formats coordinates for display.
+ */
+export function formatCoordinates(latitude, longitude) {
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  if (isNaN(lat) || isNaN(lng)) return '';
+  return `${lat}, ${lng}`;
+}
+
+/**
+ * formatVisitTime
+ * ---------------
+ * Formats ISO date string to e.g. "Today · 10:42 AM", "Yesterday · 03:20 PM",
+ * or "11/08/2026 · 10:42 AM"
+ */
+export function formatVisitTime(dateString) {
+  if (!dateString) return '';
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return '';
+
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+
+  const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const isToday = d.toDateString() === today.toDateString();
+  const isYesterday = d.toDateString() === yesterday.toDateString();
+
+  if (isToday) {
+    return `Today · ${timeStr}`;
+  } else if (isYesterday) {
+    return `Yesterday · ${timeStr}`;
+  } else {
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = d.getFullYear();
+    return `${day}/${month}/${year} · ${timeStr}`;
+  }
+}
+
+/**
+ * formatTimeOnly
+ * --------------
+ * Formats ISO date string to time only, e.g. "10:42 AM"
+ */
+export function formatTimeOnly(dateString) {
+  if (!dateString) return '';
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+

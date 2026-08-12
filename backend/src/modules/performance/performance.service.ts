@@ -1,6 +1,8 @@
 import { PerformanceRepository, KpiRecord, PerformanceRecord } from "./performance.repository.js";
 import { AppError, NotFoundError } from "../../utils/errors.js";
 import { evaluateFunnelHealth } from "./funnel-rules.js";
+import { calculateEmployeePerformance, PerformanceInput, KpiRecord as CalcKpiRecord } from "./performance-calculator.js";
+
 
 
 // Helper to map KPI category to performance entry database column
@@ -198,17 +200,7 @@ export class PerformanceService {
   }
 
   private computeScoreForEntry(entry: PerformanceRecord, kpis: KpiRecord[]) {
-    // 1. Extract targets for the funnel stages
-    const targets = {
-      calls: kpis.find(k => k.category === "calls")?.target_value ?? 30,
-      meetings: kpis.find(k => k.category === "meetings")?.target_value ?? 3,
-      site_visits: kpis.find(k => k.category === "site_visits")?.target_value ?? 1,
-      bookings: kpis.find(k => k.category === "bookings")?.target_value ?? 1,
-      follow_ups: kpis.find(k => k.category === "follow_ups")?.target_value ?? 10
-    };
-
-    // 2. Extract metrics
-    const metrics = {
+    const metrics: PerformanceInput = {
       calls: Number(entry.calls ?? 0),
       meetings: Number(entry.meetings ?? 0),
       site_visits: Number(entry.site_visits ?? 0),
@@ -220,45 +212,26 @@ export class PerformanceService {
       follow_ups: Number(entry.follow_ups ?? 0)
     };
 
-    // 3. Evaluate funnel health
-    const evaluation = evaluateFunnelHealth(metrics, targets);
+    const calcKpis: CalcKpiRecord[] = kpis.map(k => ({
+      kpi_name: k.kpi_name,
+      category: k.category,
+      target_value: Number(k.target_value),
+      weight: Number(k.weight),
+      status: k.status
+    }));
 
-    // 4. Build standard kpiBreakdown to keep data format matching exactly as before
-    const kpiBreakdown: Record<string, any> = {};
-    for (const kpi of kpis) {
-      const col = KPI_COLUMN_MAP[kpi.category];
-      if (!col) continue;
-
-      const actual = Number(entry[col] ?? 0);
-      const target = Number(kpi.target_value);
-      const weight = Number(kpi.weight);
-
-      // Keep original achievement and score format for individual KPI display
-      const achievement = target > 0 ? Math.min(1.0, actual / target) : 1.0;
-      const weightedScore = achievement * weight;
-
-      kpiBreakdown[kpi.kpi_name] = {
-        category: kpi.category,
-        actual,
-        target,
-        weight,
-        achievement: Math.round(achievement * 100),
-        score: Math.round(weightedScore * 100) / 100
-      };
-    }
+    const result = calculateEmployeePerformance([metrics], calcKpis);
 
     return {
-      overallScore: evaluation.score,
-      kpiBreakdown
+      overallScore: result.overallScore,
+      kpiBreakdown: result.kpiBreakdown
     };
   }
 
   private async aggregatePeriodScores(workspaceId: string, employeeId: string, periodType: string, start: string, end: string) {
-    // We average the daily scores recorded in that period using repository method
-    const items = await this.repository.getScoresForPeriod(workspaceId, employeeId, "daily", start, end);
+    const entries = await this.repository.getPerformanceForPeriod(workspaceId, employeeId, start, end);
     
-    if (items.length === 0) {
-      // Upsert a zero score if all entries were removed
+    if (entries.length === 0) {
       await this.repository.upsertScore(workspaceId, employeeId, {
         periodType,
         periodStart: start,
@@ -269,43 +242,40 @@ export class PerformanceService {
       return;
     }
 
-    let totalScoreSum = 0;
-    const kpiAgg: Record<string, { actual: number; target: number; weight: number }> = {};
+    const kpis = await this.repository.getKpis(workspaceId);
+    const activeKpis = kpis.filter(k => k.status === "active" && k.effective_date <= end);
 
-    for (const item of items) {
-      totalScoreSum += Number(item.overall_score);
-      const breakdown = item.kpi_breakdown as Record<string, any>;
-      for (const [name, kpi] of Object.entries(breakdown)) {
-        if (!kpiAgg[name]) {
-          kpiAgg[name] = { actual: 0, target: 0, weight: kpi.weight };
-        }
-        kpiAgg[name]!.actual += kpi.actual;
-        kpiAgg[name]!.target += kpi.target;
-      }
-    }
+    const calcEntries: PerformanceInput[] = entries.map(e => ({
+      calls: Number(e.calls ?? 0),
+      meetings: Number(e.meetings ?? 0),
+      site_visits: Number(e.site_visits ?? 0),
+      re_visits: Number(e.re_visits ?? 0),
+      walk_ins: Number(e.walk_ins ?? 0),
+      drops: Number(e.drops ?? 0),
+      rnr: Number(e.rnr ?? 0),
+      bookings: Number(e.bookings ?? 0),
+      follow_ups: Number(e.follow_ups ?? 0)
+    }));
 
-    const overallScore = Math.round((totalScoreSum / items.length) * 100) / 100;
-    const kpiBreakdown: Record<string, any> = {};
+    const calcKpis: CalcKpiRecord[] = activeKpis.map(k => ({
+      kpi_name: k.kpi_name,
+      category: k.category,
+      target_value: Number(k.target_value),
+      weight: Number(k.weight),
+      status: k.status
+    }));
 
-    for (const [name, data] of Object.entries(kpiAgg)) {
-      const achievement = data.target > 0 ? Math.min(1.0, data.actual / data.target) : 1.0;
-      kpiBreakdown[name] = {
-        actual: data.actual,
-        target: data.target,
-        weight: data.weight,
-        achievement: Math.round(achievement * 100),
-        score: Math.round(achievement * data.weight * 100) / 100
-      };
-    }
+    const result = calculateEmployeePerformance(calcEntries, calcKpis);
 
     await this.repository.upsertScore(workspaceId, employeeId, {
       periodType,
       periodStart: start,
       periodEnd: end,
-      overallScore,
-      kpiBreakdown
+      overallScore: result.overallScore,
+      kpiBreakdown: result.kpiBreakdown
     });
   }
+
 
   // ─── PERIOD BOUNDARIES HELPERS ─────────────────────────────────────────────
 
@@ -393,7 +363,6 @@ export class PerformanceService {
     const pendingMembers = members.filter(m => !submittedIds.has(m.id));
 
     // 6. Formulate team member list with scores
-    let scoreSum = 0;
     let highestScore = -1;
     let lowestScore = 101;
     let highestPerformer: any = null;
@@ -401,7 +370,6 @@ export class PerformanceService {
 
     const formattedMembers = members.map(m => {
       const score = scoresMap.get(m.id) ?? 0;
-      scoreSum += score;
 
       if (score > highestScore) {
         highestScore = score;
@@ -429,7 +397,33 @@ export class PerformanceService {
       lowestPerformer = { id: first.id, fullName: first.fullName, score: 0 };
     }
 
-    const averageScore = Math.round((scoreSum / formattedMembers.length) * 100) / 100;
+    // 7. Calculate aggregate team score from raw underlying data
+    const teamEntries = await this.repository.getPerformanceForTeam(workspaceId, teamId, currentMonth.start, currentMonth.end);
+    const kpis = await this.repository.getKpis(workspaceId);
+    const activeKpis = kpis.filter(k => k.status === "active" && k.effective_date <= currentMonth.end);
+
+    const calcEntries: PerformanceInput[] = teamEntries.map((e: any) => ({
+      calls: Number(e.calls ?? 0),
+      meetings: Number(e.meetings ?? 0),
+      site_visits: Number(e.site_visits ?? 0),
+      re_visits: Number(e.re_visits ?? 0),
+      walk_ins: Number(e.walk_ins ?? 0),
+      drops: Number(e.drops ?? 0),
+      rnr: Number(e.rnr ?? 0),
+      bookings: Number(e.bookings ?? 0),
+      follow_ups: Number(e.follow_ups ?? 0)
+    }));
+
+    const calcKpis: CalcKpiRecord[] = activeKpis.map(k => ({
+      kpi_name: k.kpi_name,
+      category: k.category,
+      target_value: Number(k.target_value),
+      weight: Number(k.weight),
+      status: k.status
+    }));
+
+    const teamMonthlyResult = calculateEmployeePerformance(calcEntries, calcKpis);
+    const averageScore = teamMonthlyResult.overallScore;
 
     return {
       hasTeam: true,
@@ -452,44 +446,60 @@ export class PerformanceService {
     const teams = await this.repository.getAllTeams(workspaceId);
     const currentMonth = this.getMonthStartEnd(new Date().toISOString().split("T")[0]!);
 
-    // 2. Fetch all scores for the current month
-    const scores = await this.repository.getAllScores(workspaceId, "monthly", currentMonth.start);
+    // 2. Fetch raw performance entries for the current month
+    const entries = await this.repository.getPerformanceForOrg(workspaceId, currentMonth.start, currentMonth.end);
+    const kpis = await this.repository.getKpis(workspaceId);
+    const activeKpis = kpis.filter(k => k.status === "active" && k.effective_date <= currentMonth.end);
 
-    const teamScoresMap: Record<string, { sum: number; count: number }> = {};
-    let totalScoreSum = 0;
-    let totalScoreCount = 0;
+    const calcKpis: CalcKpiRecord[] = activeKpis.map(k => ({
+      kpi_name: k.kpi_name,
+      category: k.category,
+      target_value: Number(k.target_value),
+      weight: Number(k.weight),
+      status: k.status
+    }));
 
-    scores.forEach((s: any) => {
-      const teamId = s.employees?.agm_team_id;
-      const score = Number(s.overall_score);
+    const orgEntries: PerformanceInput[] = entries.map((e: any) => ({
+      calls: Number(e.calls ?? 0),
+      meetings: Number(e.meetings ?? 0),
+      site_visits: Number(e.site_visits ?? 0),
+      re_visits: Number(e.re_visits ?? 0),
+      walk_ins: Number(e.walk_ins ?? 0),
+      drops: Number(e.drops ?? 0),
+      rnr: Number(e.rnr ?? 0),
+      bookings: Number(e.bookings ?? 0),
+      follow_ups: Number(e.follow_ups ?? 0)
+    }));
 
-      totalScoreSum += score;
-      totalScoreCount++;
-
-      if (teamId) {
-        if (!teamScoresMap[teamId]) {
-          teamScoresMap[teamId] = { sum: 0, count: 0 };
-        }
-        teamScoresMap[teamId]!.sum += score;
-        teamScoresMap[teamId]!.count++;
-      }
-    });
+    const orgResult = calculateEmployeePerformance(orgEntries, calcKpis);
+    const overallScore = orgResult.overallScore;
 
     const agmComparison = teams.map(t => {
-      const data = teamScoresMap[t.id];
-      const avg = data && data.count > 0 ? Math.round((data.sum / data.count) * 100) / 100 : 0;
+      const teamEntries = entries.filter((e: any) => e.employees?.agm_team_id === t.id);
+      const calcTeamEntries: PerformanceInput[] = teamEntries.map((e: any) => ({
+        calls: Number(e.calls ?? 0),
+        meetings: Number(e.meetings ?? 0),
+        site_visits: Number(e.site_visits ?? 0),
+        re_visits: Number(e.re_visits ?? 0),
+        walk_ins: Number(e.walk_ins ?? 0),
+        drops: Number(e.drops ?? 0),
+        rnr: Number(e.rnr ?? 0),
+        bookings: Number(e.bookings ?? 0),
+        follow_ups: Number(e.follow_ups ?? 0)
+      }));
+      const teamResult = calculateEmployeePerformance(calcTeamEntries, calcKpis);
+      const uniqueEmps = new Set(teamEntries.map((e: any) => e.employee_id));
+
       return {
         teamId: t.id,
         teamName: t.team_name,
-        averageScore: avg,
-        memberCount: data?.count ?? 0
+        averageScore: teamResult.overallScore,
+        memberCount: uniqueEmps.size
       };
     });
 
     // 3. Count total active employees
     const activeCount = await this.repository.getActiveEmployeesCount(workspaceId);
-
-    const overallScore = totalScoreCount > 0 ? Math.round((totalScoreSum / totalScoreCount) * 100) / 100 : 0;
 
     return {
       overallScore,
@@ -499,4 +509,5 @@ export class PerformanceService {
       periodEnd: currentMonth.end
     };
   }
+
 }

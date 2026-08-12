@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { renderTrendSparkline } from '../utils';
+import { renderTrendSparkline, getGpsStatus, formatCoordinates, formatVisitTime, formatTimeOnly } from '../utils';
 
 /**
  * AgmDashboard
@@ -23,6 +23,17 @@ export default function AgmDashboard({
   onSelectTab,
 }) {
   const [showAllMetrics, setShowAllMetrics] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+
+  const handleCopy = async (latitude, longitude, id) => {
+    try {
+      await navigator.clipboard.writeText(`${latitude}, ${longitude}`);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch (err) {
+      console.error('Clipboard copy failed', err);
+    }
+  };
 
   if (summaryLoading) {
     return (
@@ -472,6 +483,149 @@ export default function AgmDashboard({
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* ── 5b. SITE VISIT GPS ACTIVITY ── */}
+      <div className="agm-stack" style={{ gap: 'var(--sp-2)' }}>
+        <div className="agm-section-header">
+          <h4 className="agm-section-header__title">Site Visit GPS Activity</h4>
+          <p className="agm-section-header__sub">Operational visibility of recent sales team site visits and GPS status.</p>
+        </div>
+
+        <div className="content-card" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+          {(() => {
+            const todayStr = new Date().toDateString();
+            const todaysVisits = (summary?.recentSiteVisits || []).filter(visit => {
+              if (!visit.visitTime) return false;
+              return new Date(visit.visitTime).toDateString() === todayStr;
+            });
+            const N = todaysVisits.length;
+
+            return (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '10px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    Today's Site Visits — {N}
+                  </span>
+                </div>
+
+                {N === 0 ? (
+                  <div className="agm-empty-state" style={{ padding: '20px 0', fontSize: '12px' }}>
+                    No site visits recorded today.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {todaysVisits.map((visit) => {
+                      const status = getGpsStatus(visit.gpsLatitude, visit.gpsLongitude);
+                      const hasValidCoordinates = status === 'GPS Captured';
+                      
+                      return (
+                        <div 
+                          key={visit.id} 
+                          style={{ 
+                            display: 'flex', 
+                            justifyContent: 'space-between', 
+                            alignItems: 'center', 
+                            flexWrap: 'wrap',
+                            gap: 'var(--sp-2)', 
+                            padding: '12px 0', 
+                            borderBottom: '1px solid var(--border-subtle)' 
+                          }}
+                        >
+                          <div style={{ minWidth: '180px', flex: '1 1 0%' }}>
+                            <div style={{ fontWeight: 800, fontSize: '12px', color: 'var(--text-primary)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 6px' }}>
+                              <span>{visit.employeeName}</span>
+                              <span style={{ fontWeight: 400, color: 'var(--text-tertiary)' }}>·</span>
+                              <span style={{ color: 'var(--text-secondary)' }}>{visit.propertyProjectName}</span>
+                            </div>
+                            
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10px', color: 'var(--text-tertiary)', marginTop: '4px' }}>
+                              <span style={{ 
+                                color: status === 'GPS Captured' 
+                                  ? 'var(--status-success)' 
+                                  : status === 'GPS Missing' 
+                                    ? 'var(--text-secondary)' 
+                                    : 'var(--status-error)',
+                                fontWeight: 700 
+                              }}>
+                                {status}
+                              </span>
+                              <span>·</span>
+                              <span>{formatTimeOnly(visit.visitTime)}</span>
+                            </div>
+                          </div>
+
+                          {hasValidCoordinates && (
+                            <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                              <a 
+                                href={`https://www.google.com/maps/search/?api=1&query=${visit.gpsLatitude},${visit.gpsLongitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="agm-btn agm-btn--secondary"
+                                style={{ 
+                                  padding: '4px 10px', 
+                                  fontSize: '10px', 
+                                  minHeight: '28px', 
+                                  display: 'inline-flex', 
+                                  alignItems: 'center', 
+                                  justifyContent: 'center',
+                                  textDecoration: 'none',
+                                  fontWeight: 700
+                                }}
+                              >
+                                View Location
+                              </a>
+                              <button
+                                onClick={() => handleCopy(visit.gpsLatitude, visit.gpsLongitude, visit.id)}
+                                className="agm-btn agm-btn--secondary"
+                                style={{ 
+                                  padding: '4px 10px', 
+                                  fontSize: '10px', 
+                                  minHeight: '28px',
+                                  fontWeight: 700
+                                }}
+                              >
+                                {copiedId === visit.id ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Optional Recent Activity Indicator */}
+                {summary?.recentSiteVisits && summary.recentSiteVisits.length > 0 && (
+                  <div style={{ fontSize: '10px', color: 'var(--text-tertiary)', marginTop: '4px' }}>
+                    Recent activity: Last visit by {summary.recentSiteVisits[0].employeeName} on {formatVisitTime(summary.recentSiteVisits[0].visitTime)}
+                  </div>
+                )}
+
+                {/* View all site visits navigation action */}
+                {onSelectTab && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '4px' }}>
+                    <button 
+                      onClick={() => onSelectTab('team-entries')}
+                      className="agm-btn agm-btn--secondary"
+                      style={{ 
+                        fontSize: '11px', 
+                        fontWeight: 700, 
+                        padding: '6px 16px', 
+                        minHeight: '32px',
+                        background: 'transparent',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)'
+                      }}
+                    >
+                      View all site visits
+                    </button>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       </div>
 

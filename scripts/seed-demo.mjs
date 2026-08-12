@@ -144,13 +144,11 @@ async function seedCustomer(customerData, workspaceId) {
     .insert({
       id: randomUUID(),
       workspace_id: workspaceId,
-      name: customerData.name,
+      display_name: customerData.name,
       phone: customerData.phone,
       email: customerData.email,
       buying_stage: customerData.buyingStage,
       source: customerData.source,
-      notes: customerData.notes,
-      requirements: customerData.requirements,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     })
@@ -186,9 +184,10 @@ async function seedConversation(customerId, workspaceId, employeeId, convData) {
       employee_id: employeeId,
       transcript: convData.transcript,
       summary: convData.summary,
-      buying_stage: convData.buyingStage,
-      next_best_action: convData.nextBestAction,
-      status: "completed",
+      analysis: {
+        buying_stage: convData.buyingStage,
+        next_best_action: convData.nextBestAction
+      },
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     })

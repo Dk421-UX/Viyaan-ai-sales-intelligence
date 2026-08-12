@@ -3,6 +3,8 @@ import { ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import { supabaseAdmin } from "../../config/supabase.js";
 import { AiService } from "../ai/ai.service.js";
 import { evaluateFunnelHealth } from "../performance/funnel-rules.js";
+import { calculateEmployeePerformance, KpiRecord as CalcKpiRecord, PerformanceInput } from "../performance/performance-calculator.js";
+
 
 
 function getWeekStartEnd(dateStr: string) {
@@ -116,7 +118,8 @@ export class AgmWorkspaceService {
         performanceTrend: [],
         recentActivities: [],
         aiInsights: [],
-        recentlyUpdatedProfiles: []
+        recentlyUpdatedProfiles: [],
+        recentSiteVisits: []
       };
     }
 
@@ -163,7 +166,8 @@ export class AgmWorkspaceService {
         performanceTrend: [],
         recentActivities: [],
         aiInsights: [],
-        recentlyUpdatedProfiles: []
+        recentlyUpdatedProfiles: [],
+        recentSiteVisits: []
       };
     }
 
@@ -176,31 +180,72 @@ export class AgmWorkspaceService {
     const month = getMonthStartEnd(todayStr);
 
     // 2. Fetch stats from database
-    // - Today's Performance (average of today's daily scores)
-    const { data: todayScores } = await supabaseAdmin
-      .from("performance_scores")
-      .select("overall_score")
+    // Load active KPIs
+    const { data: kpiList } = await supabaseAdmin
+      .from("kpi_master")
+      .select("*")
       .eq("workspace_id", workspaceId)
-      .eq("period_type", "daily")
-      .eq("period_start", todayStr)
-      .in("employee_id", memberIds);
+      .eq("status", "active")
+      .lte("effective_date", todayStr)
+      .is("deleted_at", null);
 
-    const todayPerformance = todayScores && todayScores.length > 0
-      ? Math.round(todayScores.reduce((sum, s) => sum + Number(s.overall_score), 0) / todayScores.length * 100) / 100
-      : 0;
+    const activeKpis = kpiList || [];
+    const calcKpis = activeKpis.map(k => ({
+      kpi_name: k.kpi_name,
+      category: k.category,
+      target_value: Number(k.target_value),
+      weight: Number(k.weight),
+      status: k.status
+    }));
 
-    // - Weekly Performance (average of current week's scores)
-    const { data: weeklyScores } = await supabaseAdmin
-      .from("performance_scores")
-      .select("overall_score")
+    // - Today's Performance (aggregate raw today entries)
+    const { data: todayEntries } = await supabaseAdmin
+      .from("employee_performance")
+      .select("calls, meetings, site_visits, re_visits, walk_ins, drops, rnr, bookings, follow_ups")
       .eq("workspace_id", workspaceId)
-      .eq("period_type", "weekly")
-      .eq("period_start", week.start)
-      .in("employee_id", memberIds);
+      .eq("date", todayStr)
+      .in("employee_id", memberIds)
+      .is("deleted_at", null);
 
-    const weeklyPerformance = weeklyScores && weeklyScores.length > 0
-      ? Math.round(weeklyScores.reduce((sum, s) => sum + Number(s.overall_score), 0) / weeklyScores.length * 100) / 100
-      : 0;
+    const todayCalcEntries = (todayEntries || []).map(e => ({
+      calls: Number(e.calls ?? 0),
+      meetings: Number(e.meetings ?? 0),
+      site_visits: Number(e.site_visits ?? 0),
+      re_visits: Number(e.re_visits ?? 0),
+      walk_ins: Number(e.walk_ins ?? 0),
+      drops: Number(e.drops ?? 0),
+      rnr: Number(e.rnr ?? 0),
+      bookings: Number(e.bookings ?? 0),
+      follow_ups: Number(e.follow_ups ?? 0)
+    }));
+
+    const todayResult = calculateEmployeePerformance(todayCalcEntries, calcKpis);
+    const todayPerformance = todayResult.overallScore;
+
+    // - Weekly Performance (aggregate raw week entries)
+    const { data: weeklyEntries } = await supabaseAdmin
+      .from("employee_performance")
+      .select("calls, meetings, site_visits, re_visits, walk_ins, drops, rnr, bookings, follow_ups")
+      .eq("workspace_id", workspaceId)
+      .gte("date", week.start)
+      .lte("date", week.end)
+      .in("employee_id", memberIds)
+      .is("deleted_at", null);
+
+    const weeklyCalcEntries = (weeklyEntries || []).map(e => ({
+      calls: Number(e.calls ?? 0),
+      meetings: Number(e.meetings ?? 0),
+      site_visits: Number(e.site_visits ?? 0),
+      re_visits: Number(e.re_visits ?? 0),
+      walk_ins: Number(e.walk_ins ?? 0),
+      drops: Number(e.drops ?? 0),
+      rnr: Number(e.rnr ?? 0),
+      bookings: Number(e.bookings ?? 0),
+      follow_ups: Number(e.follow_ups ?? 0)
+    }));
+
+    const weeklyResult = calculateEmployeePerformance(weeklyCalcEntries, calcKpis);
+    const weeklyPerformance = weeklyResult.overallScore;
 
     // - Monthly Team Metrics Aggregation (for all standard metrics)
     const { data: monthlyEntries } = await supabaseAdmin
@@ -236,7 +281,23 @@ export class AgmWorkspaceService {
       });
     }
 
-    // - Average Team Score (average monthly score)
+    const monthlyCalcEntries = (monthlyEntries || []).map(e => ({
+      calls: Number(e.calls ?? 0),
+      meetings: Number(e.meetings ?? 0),
+      site_visits: Number(e.site_visits ?? 0),
+      re_visits: Number(e.re_visits ?? 0),
+      walk_ins: Number(e.walk_ins ?? 0),
+      drops: Number(e.drops ?? 0),
+      rnr: Number(e.rnr ?? 0),
+      bookings: Number(e.bookings ?? 0),
+      follow_ups: Number(e.follow_ups ?? 0)
+    }));
+
+    // - Average Team Score (average monthly score using raw team monthly entries)
+    const monthlyResult = calculateEmployeePerformance(monthlyCalcEntries, calcKpis);
+    const averageTeamScore = monthlyResult.overallScore;
+
+    // - Top Performer (still fetched using individual monthly scores for leaderboard)
     const { data: monthlyScores } = await supabaseAdmin
       .from("performance_scores")
       .select("employee_id, overall_score")
@@ -245,11 +306,6 @@ export class AgmWorkspaceService {
       .eq("period_start", month.start)
       .in("employee_id", memberIds);
 
-    const averageTeamScore = monthlyScores && monthlyScores.length > 0
-      ? Math.round(monthlyScores.reduce((sum, s) => sum + Number(s.overall_score), 0) / monthlyScores.length * 100) / 100
-      : 0;
-
-    // - Top Performer
     let topPerformer = null;
     if (monthlyScores && monthlyScores.length > 0) {
       const top = monthlyScores.reduce((prev, curr) => (Number(prev.overall_score) > Number(curr.overall_score)) ? prev : curr);
@@ -263,44 +319,33 @@ export class AgmWorkspaceService {
       }
     }
 
-    // - Target Achievement % (aggregate team performance against active KPIs)
-    // Load active KPIs
-    const { data: kpiList } = await supabaseAdmin
-      .from("kpi_master")
-      .select("*")
-      .eq("workspace_id", workspaceId)
-      .eq("status", "active")
-      .lte("effective_date", todayStr)
-      .is("deleted_at", null);
-
-    const activeKpis = kpiList || [];
-    let sumWeight = 0;
-    let sumWeightedAchievement = 0;
-
-    // Calculate elapsed working days in the month
+    // - Target Achievement % (aggregate team performance against active calendar targets for the elapsed month days)
+    // Elapsed working days in the month
     const elapsedDays = Math.max(1, new Date().getDate());
 
-    activeKpis.forEach(k => {
-      const weight = Number(k.weight || 0);
-      sumWeight += weight;
+    const calendarCalcKpis = activeKpis.map(k => ({
+      kpi_name: k.kpi_name,
+      category: k.category,
+      target_value: Number(k.target_value ?? 0) * elapsedDays * totalTeamMembers,
+      weight: Number(k.weight),
+      status: k.status
+    }));
 
-      let actual = 0;
-      if (k.category === "calls") actual = totalCalls;
-      else if (k.category === "meetings") actual = totalMeetings;
-      else if (k.category === "site_visits") actual = totalSiteVisits;
-      else if (k.category === "re_visits") actual = totalReVisits;
-      else if (k.category === "walk_ins") actual = totalWalkIns;
-      else if (k.category === "drops") actual = totalDrops;
-      else if (k.category === "rnr") actual = totalRnr;
-      else if (k.category === "bookings") actual = totalBookings;
-      else if (k.category === "follow_ups") actual = totalFollowUps;
+    const aggregatedTotals: PerformanceInput = {
+      calls: totalCalls,
+      meetings: totalMeetings,
+      site_visits: totalSiteVisits,
+      re_visits: totalReVisits,
+      walk_ins: totalWalkIns,
+      drops: totalDrops,
+      rnr: totalRnr,
+      bookings: totalBookings,
+      follow_ups: totalFollowUps
+    };
 
-      const target = Number(k.target_value || 0) * elapsedDays * totalTeamMembers;
-      const achievement = target > 0 ? Math.min(1.0, actual / target) : 1.0;
-      sumWeightedAchievement += achievement * weight;
-    });
+    const targetAchievementResult = calculateEmployeePerformance([aggregatedTotals], calendarCalcKpis);
+    const targetAchievement = targetAchievementResult.overallScore;
 
-    const targetAchievement = sumWeight > 0 ? Math.round((sumWeightedAchievement / sumWeight) * 10000) / 100 : 0;
 
     // - Pending daily entries for today
     const { data: todaySubmissions } = await supabaseAdmin
@@ -547,6 +592,35 @@ export class AgmWorkspaceService {
       .generateDashboardInsights(workspaceId, insightStats)
       .catch(() => fallbackDashboardInsights(insightStats));
 
+    // - Recent Site Visits with GPS info
+    let recentSiteVisits: any[] = [];
+    try {
+      const { data: recentSiteVisitsRaw, error: svErr } = await supabaseAdmin
+        .from("customer_site_visits")
+        .select("id, property_project_name, visit_time, gps_latitude, gps_longitude, employee_id")
+        .in("employee_id", memberIds)
+        .order("visit_time", { ascending: false })
+        .limit(20);
+
+      if (svErr) {
+        console.error("Failed to fetch recent site visits for AGM dashboard:", svErr);
+      } else if (recentSiteVisitsRaw) {
+        recentSiteVisits = recentSiteVisitsRaw.map((sv: any) => {
+          const emp = (members || []).find(m => m.id === sv.employee_id);
+          return {
+            id: sv.id,
+            employeeName: emp?.full_name || "Unknown",
+            propertyProjectName: sv.property_project_name || "Unnamed Project",
+            visitTime: sv.visit_time,
+            gpsLatitude: sv.gps_latitude !== null && sv.gps_latitude !== undefined ? Number(sv.gps_latitude) : null,
+            gpsLongitude: sv.gps_longitude !== null && sv.gps_longitude !== undefined ? Number(sv.gps_longitude) : null,
+          };
+        });
+      }
+    } catch (err) {
+      console.error("Error in getDashboardSummary fetching site visits:", err);
+    }
+
     return {
       hasTeam: true,
       teamId,
@@ -575,6 +649,7 @@ export class AgmWorkspaceService {
       recentActivities,
       aiInsights,
       recentlyUpdatedProfiles: recentlyUpdated,
+      recentSiteVisits,
       customerIntelligence: {
         totalPulseSubmissions,
         averageExperienceRating,
