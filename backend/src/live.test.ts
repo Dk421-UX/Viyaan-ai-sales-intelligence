@@ -200,6 +200,168 @@ describe("Performance Intelligence API — live DB", () => {
     expect(Number(dailyScore.overall_score)).toBeGreaterThan(0);
   });
 
+  it("16b. Regression test: PostgREST relationship ambiguity and repository methods work", async () => {
+    const { PerformanceRepository } = await import("./modules/performance/performance.repository.js");
+    const repo = new PerformanceRepository();
+
+    // 1. Verify getPerformanceForOrg works and no longer produces PGRST201
+    const orgPerf = await repo.getPerformanceForOrg(workspaceId, "2026-07-01", "2026-08-31");
+    expect(orgPerf).toBeDefined();
+    expect(Array.isArray(orgPerf)).toBe(true);
+
+    // 2. Verify getPerformanceForTeam works and no longer produces PGRST201
+    const teamPerf = await repo.getPerformanceForTeam(workspaceId, "00000000-0000-0000-0000-000000000000", "2026-07-01", "2026-08-31");
+    expect(teamPerf).toBeDefined();
+    expect(Array.isArray(teamPerf)).toBe(true);
+
+    // 3. Verify both relationships (employee_id and last_edited_by) can be resolved
+    const { supabaseAdmin } = await import("./config/supabase.js");
+    const { data, error } = await supabaseAdmin
+      .from("employee_performance")
+      .select(`
+        id,
+        owner:employees!employee_performance_employee_id_fkey(id, full_name),
+        editor:employees!employee_performance_last_edited_by_fkey(id, full_name)
+      `)
+      .eq("workspace_id", workspaceId)
+      .eq("employee_id", employeeId);
+
+    expect(error).toBeNull();
+    expect(data).toBeDefined();
+    expect(data!.length).toBeGreaterThan(0);
+    expect(data![0].owner).toBeDefined();
+    expect(data![0].owner!.id).toBe(employeeId);
+    expect(data![0].editor).toBeNull(); // not edited yet
+  });
+
+  it("16c. Regression test: Disabled employee performance records are ignored in org performance", async () => {
+    const { EmployeeService } = await import("./modules/employees/employee.service.js");
+    const { PerformanceService } = await import("./modules/performance/performance.service.js");
+    const { supabaseAdmin } = await import("./config/supabase.js");
+    
+    const empSvc = new EmployeeService();
+    const perfSvc = new PerformanceService();
+
+    // 1. Create a test employee
+    const sess = await empSvc.createOrLoadEmployeeSession({
+      name: "TempDisabledTestEmp",
+      position: "Sales Executive",
+      department: "Sales",
+      office: "Test Office"
+    });
+    const tempEmpId = (sess as any).employee.id;
+
+    // 2. Assign employee to a valid team (Suresh Team)
+    const teamId = "e840e092-bdcd-4627-b68f-20322b573330";
+    await supabaseAdmin
+      .from("employees")
+      .update({ agm_team_id: teamId })
+      .eq("id", tempEmpId);
+
+    // 3. Submit positive performance metrics for tomorrow
+    const testDate = "2026-08-20";
+    
+    await supabaseAdmin
+      .from("employee_performance")
+      .delete()
+      .eq("employee_id", tempEmpId)
+      .eq("date", testDate);
+
+    await perfSvc.submitDailyPerformance(workspaceId, tempEmpId, {
+      date: testDate,
+      calls: 100,
+      meetings: 50,
+      siteVisits: 10,
+      bookings: 5,
+      followUps: 20
+    });
+
+    // 4. Calculate org performance for August 2026 when employee is active
+    let result = await perfSvc.getOrganizationPerformance(workspaceId);
+    expect(result.overallScore).toBeGreaterThan(0);
+
+    // 5. Disable employee
+    await empSvc.updateEmployeeStatus(workspaceId, tempEmpId, "disabled");
+
+    // 6. Calculate org performance for August 2026 when employee is disabled
+    result = await perfSvc.getOrganizationPerformance(workspaceId);
+    expect(result.overallScore).toBe(0);
+
+    // 7. Cleanup
+    await supabaseAdmin
+      .from("employee_performance")
+      .delete()
+      .eq("employee_id", tempEmpId);
+    await empSvc.deleteEmployee(workspaceId, tempEmpId);
+  });
+
+  it("16d. Regression test: Employee with no assigned team is ignored in org performance", async () => {
+    const { EmployeeService } = await import("./modules/employees/employee.service.js");
+    const { PerformanceService } = await import("./modules/performance/performance.service.js");
+    const { supabaseAdmin } = await import("./config/supabase.js");
+    
+    const empSvc = new EmployeeService();
+    const perfSvc = new PerformanceService();
+
+    // 1. Create a test employee (agm_team_id will be null by default)
+    const sess = await empSvc.createOrLoadEmployeeSession({
+      name: "TempNoTeamTestEmp",
+      position: "Sales Executive",
+      department: "Sales",
+      office: "Test Office"
+    });
+    const tempEmpId = (sess as any).employee.id;
+
+    // 2. Submit positive performance metrics
+    const testDate = "2026-08-21";
+    await supabaseAdmin
+      .from("employee_performance")
+      .delete()
+      .eq("employee_id", tempEmpId)
+      .eq("date", testDate);
+
+    await perfSvc.submitDailyPerformance(workspaceId, tempEmpId, {
+      date: testDate,
+      calls: 100,
+      meetings: 50,
+      siteVisits: 10,
+      bookings: 5,
+      followUps: 20
+    });
+
+    // 3. Calculate org performance for August 2026
+    const result = await perfSvc.getOrganizationPerformance(workspaceId);
+    expect(result.overallScore).toBe(0);
+
+    // 4. Cleanup
+    await supabaseAdmin
+      .from("employee_performance")
+      .delete()
+      .eq("employee_id", tempEmpId);
+    await empSvc.deleteEmployee(workspaceId, tempEmpId);
+  });
+
+  it("16e. Regression test: Zero-activity organization yields exactly 0%", async () => {
+    const { PerformanceService } = await import("./modules/performance/performance.service.js");
+    const perfSvc = new PerformanceService();
+
+    const result = await perfSvc.getOrganizationPerformance(workspaceId);
+    expect(result.overallScore).toBe(0);
+  });
+
+  it("16f. Regression test: Timezone boundary calculations do not shift dates to UTC yesterday", async () => {
+    const { PerformanceService } = await import("./modules/performance/performance.service.js");
+    const perfSvc = new PerformanceService();
+
+    const month = (perfSvc as any).getMonthStartEnd("2026-08-01");
+    expect(month.start).toBe("2026-08-01");
+    expect(month.end).toBe("2026-08-31");
+
+    const week = (perfSvc as any).getWeekStartEnd("2026-08-01");
+    expect(week.start).toBe("2026-07-27");
+    expect(week.end).toBe("2026-08-02");
+  });
+
   it("17. Cleanup test KPI and employee", async () => {
     const { EmployeeService } = await import("./modules/employees/employee.service.js");
     await new EmployeeService().deleteEmployee(workspaceId, employeeId);

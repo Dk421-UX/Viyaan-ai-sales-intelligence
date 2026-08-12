@@ -18,6 +18,21 @@ const KPI_COLUMN_MAP: Record<string, keyof PerformanceRecord> = {
   follow_ups: "follow_ups"
 };
 
+// Helper to format a Date object as YYYY-MM-DD in local time
+function formatLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+// Helper to parse a YYYY-MM-DD (or full ISO string) into a local Date object
+function parseLocalDate(dateStr: string): Date {
+  const dateOnly = dateStr.split("T")[0]!;
+  const [year, month, day] = dateOnly.split("-").map(Number);
+  return new Date(year!, month! - 1, day!);
+}
+
 export class PerformanceService {
   constructor(private readonly repository = new PerformanceRepository()) {}
 
@@ -280,46 +295,46 @@ export class PerformanceService {
   // ─── PERIOD BOUNDARIES HELPERS ─────────────────────────────────────────────
 
   private getWeekStartEnd(dateStr: string) {
-    const d = new Date(dateStr);
+    const d = parseLocalDate(dateStr);
     const day = d.getDay();
     const diff = d.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
     const monday = new Date(d.setDate(diff));
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
     return {
-      start: monday.toISOString().split("T")[0]!,
-      end: sunday.toISOString().split("T")[0]!
+      start: formatLocalDate(monday),
+      end: formatLocalDate(sunday)
     };
   }
 
   private getMonthStartEnd(dateStr: string) {
-    const d = new Date(dateStr);
+    const d = parseLocalDate(dateStr);
     const start = new Date(d.getFullYear(), d.getMonth(), 1);
     const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
     return {
-      start: start.toISOString().split("T")[0]!,
-      end: end.toISOString().split("T")[0]!
+      start: formatLocalDate(start),
+      end: formatLocalDate(end)
     };
   }
 
   private getQuarterStartEnd(dateStr: string) {
-    const d = new Date(dateStr);
+    const d = parseLocalDate(dateStr);
     const quarter = Math.floor(d.getMonth() / 3);
     const start = new Date(d.getFullYear(), quarter * 3, 1);
     const end = new Date(d.getFullYear(), (quarter + 1) * 3, 0);
     return {
-      start: start.toISOString().split("T")[0]!,
-      end: end.toISOString().split("T")[0]!
+      start: formatLocalDate(start),
+      end: formatLocalDate(end)
     };
   }
 
   private getYearStartEnd(dateStr: string) {
-    const d = new Date(dateStr);
+    const d = parseLocalDate(dateStr);
     const start = new Date(d.getFullYear(), 0, 1);
     const end = new Date(d.getFullYear(), 11, 31);
     return {
-      start: start.toISOString().split("T")[0]!,
-      end: end.toISOString().split("T")[0]!
+      start: formatLocalDate(start),
+      end: formatLocalDate(end)
     };
   }
 
@@ -342,7 +357,7 @@ export class PerformanceService {
     }
 
     // 3. Fetch current month's start/end dates
-    const currentMonth = this.getMonthStartEnd(new Date().toISOString().split("T")[0]!);
+    const currentMonth = this.getMonthStartEnd(formatLocalDate(new Date()));
 
     // 4. Fetch monthly performance scores for these employees
     const memberIds = members.map(m => m.id);
@@ -356,7 +371,7 @@ export class PerformanceService {
     });
 
     // 5. Check daily performance entries for today to see who is pending
-    const todayStr = new Date().toISOString().split("T")[0]!;
+    const todayStr = formatLocalDate(new Date());
     const entries = await this.repository.getPerformanceSubmissions(workspaceId, memberIds, todayStr);
     
     const submittedIds = new Set(entries.map(e => e.employee_id));
@@ -444,7 +459,7 @@ export class PerformanceService {
   async getOrganizationPerformance(workspaceId: string) {
     // 1. Fetch all AGM teams
     const teams = await this.repository.getAllTeams(workspaceId);
-    const currentMonth = this.getMonthStartEnd(new Date().toISOString().split("T")[0]!);
+    const currentMonth = this.getMonthStartEnd(formatLocalDate(new Date()));
 
     // 2. Fetch raw performance entries for the current month
     const entries = await this.repository.getPerformanceForOrg(workspaceId, currentMonth.start, currentMonth.end);

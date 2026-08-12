@@ -7,26 +7,41 @@ import { calculateEmployeePerformance, KpiRecord as CalcKpiRecord, PerformanceIn
 
 
 
+// Helper to format a Date object as YYYY-MM-DD in local time
+function formatLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+// Helper to parse a YYYY-MM-DD (or full ISO string) into a local Date object
+function parseLocalDate(dateStr: string): Date {
+  const dateOnly = dateStr.split("T")[0]!;
+  const [year, month, day] = dateOnly.split("-").map(Number);
+  return new Date(year!, month! - 1, day!);
+}
+
 function getWeekStartEnd(dateStr: string) {
-  const d = new Date(dateStr);
+  const d = parseLocalDate(dateStr);
   const day = d.getDay();
   const diff = d.getDate() - day + (day === 0 ? -6 : 1);
   const monday = new Date(d.setDate(diff));
   const sunday = new Date(monday);
   sunday.setDate(monday.getDate() + 6);
   return {
-    start: monday.toISOString().split("T")[0]!,
-    end: sunday.toISOString().split("T")[0]!
+    start: formatLocalDate(monday),
+    end: formatLocalDate(sunday)
   };
 }
 
 function getMonthStartEnd(dateStr: string) {
-  const d = new Date(dateStr);
+  const d = parseLocalDate(dateStr);
   const start = new Date(d.getFullYear(), d.getMonth(), 1);
   const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
   return {
-    start: start.toISOString().split("T")[0]!,
-    end: end.toISOString().split("T")[0]!
+    start: formatLocalDate(start),
+    end: formatLocalDate(end)
   };
 }
 
@@ -175,7 +190,7 @@ export class AgmWorkspaceService {
     const completedProfiles = (members || []).filter(m => m.professional_profile_completed).length;
     const pendingProfiles = totalTeamMembers - completedProfiles;
 
-    const todayStr = new Date().toISOString().split("T")[0]!;
+    const todayStr = formatLocalDate(new Date());
     const week = getWeekStartEnd(todayStr);
     const month = getMonthStartEnd(todayStr);
 
@@ -367,7 +382,7 @@ export class AgmWorkspaceService {
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-      trendDays.push(d.toISOString().split("T")[0]!);
+      trendDays.push(formatLocalDate(d));
     }
 
     const { data: dailyScoresRange } = await supabaseAdmin

@@ -236,7 +236,7 @@ export class PerformanceRepository extends SupabaseRepository {
       .from("employee_performance")
       .select(`
         *,
-        employees!inner(
+        employees!employee_performance_employee_id_fkey!inner(
           id,
           full_name,
           employee_code,
@@ -245,6 +245,8 @@ export class PerformanceRepository extends SupabaseRepository {
       `)
       .eq("workspace_id", workspaceId)
       .eq("employees.agm_team_id", teamId)
+      .eq("employees.status", "active")
+      .is("employees.deleted_at", null)
       .gte("date", startDate)
       .lte("date", endDate)
       .is("deleted_at", null)
@@ -258,15 +260,18 @@ export class PerformanceRepository extends SupabaseRepository {
       .from("employee_performance")
       .select(`
         *,
-        employees!inner(
+        employees!employee_performance_employee_id_fkey!inner(
           id,
           full_name,
           employee_code,
           agm_team_id,
-          agm_teams(team_name)
+          agm_teams!employees_agm_team_id_fkey!inner(team_name)
         )
       `)
       .eq("workspace_id", workspaceId)
+      .eq("employees.status", "active")
+      .is("employees.deleted_at", null)
+      .is("employees.agm_teams.deleted_at", null)
       .gte("date", startDate)
       .lte("date", endDate)
       .is("deleted_at", null);
@@ -404,10 +409,11 @@ export class PerformanceRepository extends SupabaseRepository {
   async getActiveEmployeesCount(workspaceId: string): Promise<number> {
     const { count, error } = await this.db
       .from("employees")
-      .select("id", { count: "exact", head: true })
+      .select("id, agm_teams!employees_agm_team_id_fkey!inner(id)", { count: "exact", head: true })
       .eq("workspace_id", workspaceId)
       .eq("status", "active")
-      .is("deleted_at", null);
+      .is("deleted_at", null)
+      .is("agm_teams.deleted_at", null);
     this.ensureNoError(error);
     return count ?? 0;
   }
