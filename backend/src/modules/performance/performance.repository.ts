@@ -105,9 +105,23 @@ export class PerformanceRepository extends SupabaseRepository {
       .select("*")
       .eq("workspace_id", workspaceId)
       .is("deleted_at", null)
-      .order("kpi_name", { ascending: true });
+      .order("created_at", { ascending: false });
     this.ensureNoError(error);
-    return data || [];
+    // Deduplicate by category: keep only the most recently created record per
+    // category. This removes duplicate kpi_master rows that share the same
+    // underlying category (e.g. "Re-Visits" / "Re-visits" both map to
+    // re_visits, "RNR (Ring No Response)" / "RNR" both map to rnr).
+    const seenCategories = new Set<string>();
+    const deduplicated: KpiRecord[] = [];
+    for (const kpi of (data || [])) {
+      if (!seenCategories.has(kpi.category)) {
+        seenCategories.add(kpi.category);
+        deduplicated.push(kpi);
+      }
+    }
+    // Restore the original kpi_name ascending order for stable display.
+    deduplicated.sort((a, b) => a.kpi_name.localeCompare(b.kpi_name));
+    return deduplicated;
   }
 
   async getKpiById(workspaceId: string, id: string): Promise<KpiRecord | null> {
