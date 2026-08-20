@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { renderTrendSparkline, getGpsStatus, formatCoordinates, formatVisitTime, formatTimeOnly } from '../utils';
+import PlotExplorerButton from '../../components/PlotExplorerButton';
 
 /**
  * AgmDashboard
@@ -63,11 +64,14 @@ export default function AgmDashboard({
   return (
     <div className="agm-stack" style={{ gap: 'var(--sp-5)' }}>
       {/* ── 1. WELCOME CARD ── */}
-      <div className="content-card agm-welcome-card">
-        <h2 className="agm-welcome-title">Welcome Back, {agmName}!</h2>
-        <p className="agm-welcome-sub">
-          Monitor team profiles, view sales expertise, and support your assigned managers.
-        </p>
+      <div className="content-card agm-welcome-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--sp-3)', flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 auto', minWidth: '200px' }}>
+          <h2 className="agm-welcome-title">Welcome Back, {agmName}!</h2>
+          <p className="agm-welcome-sub">
+            Monitor team profiles, view sales expertise, and support your assigned managers.
+          </p>
+        </div>
+        <PlotExplorerButton />
       </div>
 
       {summaryError && <div className="agm-error-banner">{summaryError}</div>}

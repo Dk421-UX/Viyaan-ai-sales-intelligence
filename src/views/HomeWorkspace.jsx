@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useAI } from '../context/AIContext';
 import { useSales } from '../context/SalesContext';
 import { API_BASE_URL, authHeaders, getEmployeeSession } from '../lib/api';
+import PlotExplorerButton from '../components/PlotExplorerButton';
 
 function formatWhen(value) {
   if (!value) return 'No date';
@@ -104,9 +105,12 @@ export default function HomeWorkspace({ onStartAnalysis, onOpenCustomer, onOpenC
             {employee.position} {employee.department ? `· ${employee.department}` : ''}
           </p>
         </div>
-        <button onClick={onStartAnalysis} style={startAnalysisBtnStyle}>
-          New Activity
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
+          <PlotExplorerButton variant="header" />
+          <button onClick={onStartAnalysis} style={startAnalysisBtnStyle}>
+            New Activity
+          </button>
+        </div>
       </section>
 
       {(dashboardError || lastError) && (

@@ -309,3 +309,60 @@ h1, h2, h3, h4, h5, h6 {
 .scroll-y::-webkit-scrollbar {
   display: none;
 }
+
+/* ── COMPACT NOVA PLOT EXPLORER ACTION BUTTON ── */
+.plot-explorer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  transition: all var(--tr-fast);
+  box-shadow: var(--shadow-ambient);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.plot-explorer-btn:hover {
+  background: var(--bg-surface);
+  border-color: var(--accent-secondary);
+  color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transform: translateY(-1px);
+}
+
+.plot-explorer-btn:active {
+  transform: scale(0.97);
+}
+
+.plot-explorer-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-secondary);
+  transition: transform var(--tr-fast);
+}
+
+.plot-explorer-btn:hover .plot-explorer-btn__icon {
+  transform: scale(1.1);
+}
+
+.plot-explorer-btn__text {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+
+

@@ -209,6 +209,30 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
                       <div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Configure visual themes and user session</div>
                     </div>
                   </button>
+
+                  <a
+                    href="https://nova-property-explorer.onrender.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="agm-mobile-more-option"
+                    style={{ textDecoration: 'none', color: 'inherit' }}
+                  >
+                    <span className="agm-mobile-more-option-icon" style={{ color: 'var(--accent-secondary)' }}>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+                        <line x1="9" y1="3" x2="9" y2="18" />
+                        <line x1="15" y1="6" x2="15" y2="21" />
+                      </svg>
+                    </span>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span>Plot Explorer</span>
+                        <span className="agm-badge agm-badge--completed" style={{ fontSize: 8 }}>Live</span>
+                      </div>
+                      <div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Interactive master layouts and plot inventory</div>
+                    </div>
+                    <span style={{ fontSize: 12, opacity: 0.6 }}>↗</span>
+                  </a>
                 </div>
                 <button className="agm-btn agm-btn--secondary agm-mobile-more-close" onClick={() => setIsMoreOpen(false)}>
                   Close Menu
