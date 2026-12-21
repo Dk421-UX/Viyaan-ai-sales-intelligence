@@ -9,6 +9,7 @@ const TABS = [
   ['profiles',     'Profiles'],
   ['settings',     'Settings'],
   ['sales-intelligence', 'Sales Intelligence'],
+  ['meetings',       'Meetings'],
 ];
 
 /**
@@ -57,7 +58,7 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
     setIsMoreOpen(false);
   };
 
-  const isMoreActive = ['performance', 'profiles', 'settings', 'sales-intelligence'].includes(activeTab);
+  const isMoreActive = ['performance', 'profiles', 'settings', 'sales-intelligence', 'meetings'].includes(activeTab);
 
   return (
     <div className="agm-shell animate-fade-in">
@@ -177,6 +178,14 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
                       <div style={{ fontSize: 13, fontWeight: 800 }}>Performance Summary</div>
                       <div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Analyze sales efficiency and overall metrics</div>
                     </div>
+                  </button>
+
+                  <button className={`agm-mobile-more-option ${activeTab === 'sales-intelligence' ? 'agm-tab-btn--active' : ''}`} onClick={() => selectMobileTab('sales-intelligence')}>
+                    <span className="agm-mobile-more-option-icon">↗</span><div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Sales Intelligence</div><div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Import reports and review verified metrics</div></div>
+                  </button>
+
+                  <button className={`agm-mobile-more-option ${activeTab === 'meetings' ? 'agm-tab-btn--active' : ''}`} onClick={() => selectMobileTab('meetings')}>
+                    <span className="agm-mobile-more-option-icon">✓</span><div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Meeting Command Center</div><div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Prepare meetings and track actions</div></div>
                   </button>
 
                   <button

@@ -17,6 +17,7 @@ import { agmWorkspaceRouter } from "../modules/agm-workspace/agm-workspace.route
 import { performanceRouter } from "../modules/performance/performance.routes.js";
 import { salesIntelligenceRouter } from "../modules/performance/sales-intelligence.routes.js";
 import { customerPulseRouter } from "../modules/customer-pulse/customer-pulse.routes.js";
+import { meetingsRouter } from "../modules/meetings/meetings.routes.js";
 
 
 import { supabaseAdmin } from "../config/supabase.js";
@@ -224,3 +225,4 @@ apiRouter.use("/agm-workspace", agmWorkspaceRouter);
 apiRouter.use("/performance", performanceRouter);
 apiRouter.use("/sales-intelligence", salesIntelligenceRouter);
 apiRouter.use("/customer-pulse", customerPulseRouter);
+apiRouter.use("/meetings", meetingsRouter);

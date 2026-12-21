@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { calculateSalesSummary, groupSalesRows, inspectSalesRows, parseCsv, suggestSalesColumnMappings } from "./sales-intelligence.js";
+import XLSX from "xlsx";
+import { calculateSalesSummary, groupSalesRows, inspectSalesRows, parseCsv, parseSpreadsheet, suggestSalesColumnMappings } from "./sales-intelligence.js";
 
 describe("sales intelligence import engine", () => {
   it("parses quoted CSV and maps business columns", () => {
@@ -32,5 +33,14 @@ describe("sales intelligence import engine", () => {
     expect(result[0]?.name).toBe("Nova");
     expect(result[0]?.bookingValue).toBe(100);
     expect(result[0]?.collectedRevenue).toBe(40);
+  });
+
+  it("parses the first worksheet from an xlsx workbook", () => {
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([["Project", "Booking Amount"], ["Nova", "100000"]]);
+    XLSX.utils.book_append_sheet(workbook, sheet, "Monthly Sales");
+    const parsed = parseSpreadsheet(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }), "monthly-sales.xlsx");
+    expect(parsed.sheetName).toBe("Monthly Sales");
+    expect(parsed.rows[0]?.Project).toBe("Nova");
   });
 });

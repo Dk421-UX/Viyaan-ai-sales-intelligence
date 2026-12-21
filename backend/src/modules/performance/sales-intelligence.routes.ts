@@ -6,7 +6,7 @@ import { authenticate } from "../../middleware/auth.js";
 import { requireWorkspace } from "../../middleware/workspace.js";
 import { requireMinimumRole } from "../../middleware/authorization.js";
 import { supabaseAdmin } from "../../config/supabase.js";
-import { calculateSalesSummary, groupSalesRows, inspectSalesRows, parseCsv, suggestSalesColumnMappings, type SalesRow } from "./sales-intelligence.js";
+import { calculateSalesSummary, groupSalesRows, inspectSalesRows, parseSpreadsheet, suggestSalesColumnMappings, type SalesRow } from "./sales-intelligence.js";
 
 export const salesIntelligenceRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
@@ -17,10 +17,8 @@ salesIntelligenceRouter.use(authenticate, requireWorkspace, requireMinimumRole("
 function parseUpload(req: Request) {
   const file = req.file;
   if (!file) throw Object.assign(new Error("Choose a file."), { status: 400, code: "FILE_REQUIRED" });
-  if (!/\.csv$/i.test(file.originalname) || !["text/csv", "application/vnd.ms-excel", "application/octet-stream"].includes(file.mimetype)) {
-    throw Object.assign(new Error("This endpoint currently accepts CSV files. XLSX/XLS parsing requires a spreadsheet parser dependency."), { status: 415, code: "UNSUPPORTED_FILE" });
-  }
-  return { file, parsed: parseCsv(file.buffer.toString("utf8")) };
+  if (!/\.(csv|xlsx|xls)$/i.test(file.originalname)) throw Object.assign(new Error("Supported files are .xlsx, .xls and .csv."), { status: 415, code: "UNSUPPORTED_FILE" });
+  return { file, parsed: parseSpreadsheet(file.buffer, file.originalname) };
 }
 
 function responseError(res: any, error: any) { return res.status(error.status ?? 400).json({ ok: false, error: { code: error.code ?? "IMPORT_ERROR", message: error.message ?? "Import failed." } }); }
@@ -32,7 +30,7 @@ salesIntelligenceRouter.post("/preview", upload.single("file"), async (req, res)
     const supplied = req.body.mapping ? mappingSchema.safeParse(JSON.parse(String(req.body.mapping))) : null;
     if (supplied && !supplied.success) return responseError(res, Object.assign(new Error("Column mapping is invalid."), { code: "INVALID_MAPPING" }));
     const mapping = supplied?.success ? supplied.data : Object.fromEntries(suggestions.filter(item => item.suggestion && !item.ambiguous).map(item => [item.header, item.suggestion!]));
-    return res.json({ ok: true, data: { filename: file.originalname, sheetName: "CSV", totalRows: parsed.rows.length, columns: suggestions, mapping, ...inspectSalesRows(parsed.rows, mapping) } });
+    return res.json({ ok: true, data: { filename: file.originalname, sheetName: parsed.sheetName, totalRows: parsed.rows.length, columns: suggestions, mapping, ...inspectSalesRows(parsed.rows, mapping) } });
   } catch (error) { return responseError(res, error); }
 });
 
@@ -69,5 +67,22 @@ salesIntelligenceRouter.get("/summary", async (req, res) => {
   if (error) return responseError(res, Object.assign(new Error("Could not load sales analytics."), { status: 503 }));
   const rows = (data ?? []).map(item => item.mapped_data as SalesRow);
   const mapping = Object.fromEntries(["enquiry_count", "site_visit_count", "booking_count", "booking_value", "collected_revenue"].map(field => [field, field]));
-  return res.json({ ok: true, data: { asOf: new Date().toISOString(), ...calculateSalesSummary(rows, mapping), byProject: groupSalesRows(rows, "project_name"), byEmployee: groupSalesRows(rows, "employee_name"), byLeadSource: groupSalesRows(rows, "lead_source") } });
+  const summary = calculateSalesSummary(rows, mapping);
+  return res.json({ ok: true, data: { asOf: new Date().toISOString(), ...summary, byProject: groupSalesRows(rows, "project_name"), byEmployee: groupSalesRows(rows, "employee_name"), byLeadSource: groupSalesRows(rows, "lead_source"), dataQuality: { sourceRows: rows.length, reliable: rows.length > 0, note: rows.length ? "Calculated from imported source rows." : "No imported sales rows are available." } } });
+});
+
+salesIntelligenceRouter.post("/analyst", async (req, res) => {
+  const question = String(req.body?.question ?? "").trim();
+  if (!question) return responseError(res, Object.assign(new Error("Ask a question about the imported sales data."), { status: 400, code: "QUESTION_REQUIRED" }));
+  const workspaceId = req.auth!.workspace!.workspaceId;
+  const { data, error } = await supabaseAdmin.from("sales_import_rows").select("mapped_data,created_at").eq("workspace_id", workspaceId).limit(10000);
+  if (error) return responseError(res, Object.assign(new Error("Could not load sales evidence."), { status: 503, code: "ANALYST_DATA_UNAVAILABLE" }));
+  const rows = (data ?? []).map(item => item.mapped_data as SalesRow);
+  const mapping = Object.fromEntries(["enquiry_count", "site_visit_count", "booking_count", "booking_value", "collected_revenue"].map(field => [field, field]));
+  const summary = calculateSalesSummary(rows, mapping);
+  const lower = question.toLowerCase();
+  const groups = lower.includes("employee") ? groupSalesRows(rows, "employee_name") : lower.includes("source") ? groupSalesRows(rows, "lead_source") : groupSalesRows(rows, "project_name");
+  const top = groups[0];
+  const answer = !rows.length ? "There is not enough imported sales data to answer that yet." : lower.includes("collect") || lower.includes("revenue") ? `Collected revenue is ${summary.collectedRevenue}. Booking value is ${summary.bookingValue}; these are separate measures. Outstanding value is ${summary.outstandingValue}.` : lower.includes("convert") ? `The imported dataset contains ${summary.enquiries} enquiries and ${summary.bookings} bookings, for a conversion rate of ${summary.conversionRate === null ? "unavailable" : `${(summary.conversionRate * 100).toFixed(1)}%`}.` : top ? `${top.name} is the leading ${lower.includes("employee") ? "employee" : lower.includes("source") ? "source" : "project"} in the imported data by bookings (${top.bookings}), with booking value ${top.bookingValue}.` : "The imported data does not contain enough grouped dimensions for that question.";
+  return res.json({ ok: true, data: { question, answer, evidence: { summary, selectedGroup: top ?? null, source: "sales_import_rows", asOf: new Date().toISOString() }, caveat: rows.length ? "Numerical values are deterministic calculations from imported rows." : "No verified data is available." } });
 });

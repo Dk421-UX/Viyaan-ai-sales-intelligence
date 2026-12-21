@@ -1,4 +1,5 @@
 export type SalesRow = Record<string, unknown>;
+import XLSX from "xlsx";
 
 const fields: Record<string, string[]> = {
   customer_name: ["customer", "customer name", "buyer", "client"],
@@ -42,7 +43,20 @@ export function calculateSalesSummary(rows: SalesRow[], mapping: Record<string, 
   const enquiries = sum("enquiry_count");
   const visits = sum("site_visit_count");
   const bookings = sum("booking_count");
-  return { rows: rows.length, enquiries, visits, bookings, bookingValue: sum("booking_value"), collectedRevenue: sum("collected_revenue"), enquiryToVisitRate: enquiries ? visits / enquiries : null, visitToBookingRate: visits ? bookings / visits : null };
+  const bookingValue = sum("booking_value");
+  const collectedRevenue = sum("collected_revenue");
+  return {
+    rows: rows.length,
+    enquiries,
+    visits,
+    bookings,
+    bookingValue,
+    collectedRevenue,
+    outstandingValue: Math.max(bookingValue - collectedRevenue, 0),
+    conversionRate: enquiries ? bookings / enquiries : null,
+    enquiryToVisitRate: enquiries ? visits / enquiries : null,
+    visitToBookingRate: visits ? bookings / visits : null
+  };
 }
 
 export function inspectSalesRows(rows: SalesRow[], mapping: Record<string, string>) {
@@ -84,6 +98,27 @@ export function parseCsv(text: string, maxRows = 10000): { headers: string[]; ro
     return Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""]));
   });
   return { headers, rows };
+}
+
+export function parseSpreadsheet(buffer: Buffer, filename: string, maxRows = 10000): { sheetName: string; headers: string[]; rows: SalesRow[] } {
+  if (/\.csv$/i.test(filename)) {
+    const parsed = parseCsv(buffer.toString("utf8"), maxRows);
+    return { sheetName: "CSV", ...parsed };
+  }
+  if (!/\.(xlsx|xls)$/i.test(filename)) throw Object.assign(new Error("Supported files are .xlsx, .xls and .csv."), { status: 415, code: "UNSUPPORTED_FILE" });
+  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true, dense: true });
+  const firstSheet = workbook.SheetNames[0];
+  if (!firstSheet) throw Object.assign(new Error("The workbook contains no sheets."), { status: 422, code: "EMPTY_WORKBOOK" });
+  const sheet = workbook.Sheets[firstSheet];
+  if (!sheet) throw Object.assign(new Error("The first worksheet could not be read."), { status: 422, code: "INVALID_WORKBOOK" });
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false })
+    .filter(row => Array.isArray(row) && row.some(cell => String(cell ?? "").trim()))
+    .slice(0, maxRows + 1);
+  const headerRow = matrix[0] ?? [];
+  const headers = headerRow.map((header, index) => String(header ?? "").trim() || `Column ${index + 1}`);
+  if (headers.length === 0 || headers.every(header => /^Column \d+$/.test(header))) throw Object.assign(new Error("The first worksheet row must contain column names."), { status: 422, code: "MISSING_HEADERS" });
+  const rows = matrix.slice(1).map(row => Object.fromEntries(headers.map((header, index) => [header, String(row[index] ?? "").trim()]))) as SalesRow[];
+  return { sheetName: firstSheet, headers, rows };
 }
 
 export function groupSalesRows(rows: SalesRow[], field: "project_name" | "employee_name" | "lead_source") {
