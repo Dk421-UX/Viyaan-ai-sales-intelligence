@@ -18,7 +18,7 @@ export interface InternalSessionPayload {
 }
 
 function sessionSecret(): string {
-  return env.INTERNAL_SESSION_SECRET || env.SUPABASE_SERVICE_ROLE_KEY;
+  return env.INTERNAL_SESSION_SECRET || env.SUPABASE_SECRET_KEY;
 }
 
 function signPayload(payloadBase64: string): string {

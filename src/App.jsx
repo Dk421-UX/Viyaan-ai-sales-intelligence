@@ -1,24 +1,43 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { SalesProvider } from './context/SalesContext';
 import { AIProvider } from './context/AIContext';
 import Authentication from './views/Authentication';
-import HomeWorkspace from './views/HomeWorkspace';
-import ConversationTimeline from './views/ConversationTimeline';
-import Settings from './views/Settings';
-import AdminControlCenter from './views/AdminControlCenter';
-import ConversationPage from './views/ConversationPage';
-import CustomerPage from './views/CustomerPage';
-import CustomerDirectory from './views/CustomerDirectory';
-import TaskDirectory from './views/TaskDirectory';
-import ProfessionalProfile from './views/ProfessionalProfile';
-import PerformanceDashboard from './views/PerformanceDashboard';
-import EmployeeTeamSelection from './components/EmployeeTeamSelection';
-import AgmWorkspace from './views/AgmWorkspace';
-import CustomerPulsePublicPage from './customer-pulse/CustomerPulsePublicPage';
 import { ViyaanLogo, NovaLogo } from './components/Logos';
 import { apiRequest, clearEmployeeSession, getEmployeeSession } from './lib/api';
 import './styles/design-tokens.css';
+
+// Workspace screens are intentionally split from the authentication shell. This
+// lets a user reach a usable login page without downloading dashboards, charts,
+// administration, and customer tooling that they may never open.
+const HomeWorkspace = lazy(() => import('./views/HomeWorkspace'));
+const ConversationTimeline = lazy(() => import('./views/ConversationTimeline'));
+const Settings = lazy(() => import('./views/Settings'));
+const AdminControlCenter = lazy(() => import('./views/AdminControlCenter'));
+const ConversationPage = lazy(() => import('./views/ConversationPage'));
+const CustomerPage = lazy(() => import('./views/CustomerPage'));
+const CustomerDirectory = lazy(() => import('./views/CustomerDirectory'));
+const TaskDirectory = lazy(() => import('./views/TaskDirectory'));
+const ProfessionalProfile = lazy(() => import('./views/ProfessionalProfile'));
+const PerformanceDashboard = lazy(() => import('./views/PerformanceDashboard'));
+const EmployeeTeamSelection = lazy(() => import('./components/EmployeeTeamSelection'));
+const AgmWorkspace = lazy(() => import('./views/AgmWorkspace'));
+const CustomerPulsePublicPage = lazy(() => import('./customer-pulse/CustomerPulsePublicPage'));
+const SalesIntelligence = lazy(() => import('./views/SalesIntelligence'));
+
+function WorkspaceLoadingFallback() {
+  return (
+    <div aria-live="polite" aria-busy="true" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+      <div className="content-card" style={{ minHeight: 92, background: 'var(--bg-surface)' }}>
+        <strong style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-primary)' }}>Loading workspace…</strong>
+        <p style={{ marginTop: 6, fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)' }}>Preparing the selected module.</p>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--sp-3)' }}>
+        {[1, 2, 3].map((item) => <div key={item} className="content-card" style={{ minHeight: 116, background: 'var(--bg-surface)' }} />)}
+      </div>
+    </div>
+  );
+}
 
 function MainAppShell() {
   const [isLoggedIn, setIsLoggedIn] = useState(() => {
@@ -182,6 +201,7 @@ function MainAppShell() {
       return <AdminControlCenter onLogout={handleLogout} />;
     }
     if (isAgmMode) {
+      if (activeTab === 'sales-intelligence') return <SalesIntelligence />;
       return <AgmWorkspace onLogout={handleLogout} />;
     }
 
@@ -246,6 +266,8 @@ function MainAppShell() {
         return <ProfessionalProfile onCancel={() => setActiveTab('settings')} />;
       case 'performance':
         return <PerformanceDashboard />;
+      case 'sales-intelligence':
+        return <SalesIntelligence />;
       default:
         return <HomeWorkspace />;
     }
@@ -309,7 +331,9 @@ function MainAppShell() {
 
       {/* Main Content scrollable viewport */}
       <main className="scroll-y" style={{ flex: 1, padding: 'var(--sp-5)', background: 'var(--bg-app)' }}>
-        {renderContent()}
+        <Suspense fallback={<WorkspaceLoadingFallback />}>
+          {renderContent()}
+        </Suspense>
       </main>
 
       {/* Bottom Navigation Tabs - Only for standard employees */}
@@ -426,11 +450,13 @@ export default function App() {
     <ThemeProvider>
       <SalesProvider>
         <AIProvider>
-          {customerPulseMatch ? (
-            <CustomerPulsePublicPage token={decodeURIComponent(customerPulseMatch[1])} />
-          ) : (
-            <MainAppShell />
-          )}
+          <Suspense fallback={<WorkspaceLoadingFallback />}>
+            {customerPulseMatch ? (
+              <CustomerPulsePublicPage token={decodeURIComponent(customerPulseMatch[1])} />
+            ) : (
+              <MainAppShell />
+            )}
+          </Suspense>
         </AIProvider>
       </SalesProvider>
     </ThemeProvider>

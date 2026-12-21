@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { calculateSalesSummary, groupSalesRows, inspectSalesRows, parseCsv, suggestSalesColumnMappings } from "./sales-intelligence.js";
+
+describe("sales intelligence import engine", () => {
+  it("parses quoted CSV and maps business columns", () => {
+    const parsed = parseCsv('Sales Executive,Project,"Booking Amount",Collected Revenue\nAsha,"Nova, Phase 1",100000,25000');
+    const suggestions = suggestSalesColumnMappings(parsed.headers);
+    expect(parsed.rows[0]?.Project).toBe("Nova, Phase 1");
+    expect(suggestions.find(item => item.header === "Booking Amount")?.suggestion).toBe("booking_value");
+  });
+
+  it("keeps booking value separate from collected revenue", () => {
+    const rows = [{ enquiries: "10", visits: "5", bookings: "2", booking: "100000", collected: "25000" }];
+    const summary = calculateSalesSummary(rows, { enquiries: "enquiry_count", visits: "site_visit_count", bookings: "booking_count", booking: "booking_value", collected: "collected_revenue" });
+    expect(summary.bookingValue).toBe(100000);
+    expect(summary.collectedRevenue).toBe(25000);
+    expect(summary.visitToBookingRate).toBe(0.4);
+  });
+
+  it("reports duplicate rows and missing mapped values", () => {
+    const rows = [{ employee: "Asha", booking: "100" }, { employee: "Asha", booking: "100" }];
+    const result = inspectSalesRows(rows, { employee: "employee_name", booking: "booking_value" });
+    expect(result.duplicateRows).toBe(1);
+    expect(result.missingValues.employee_name).toBe(0);
+  });
+
+  it("groups verified rows without mixing financial measures", () => {
+    const result = groupSalesRows([
+      { project_name: "Nova", booking_count: "2", booking_value: "100", collected_revenue: "40" },
+      { project_name: "Other", booking_count: "1", booking_value: "50", collected_revenue: "20" }
+    ], "project_name");
+    expect(result[0]?.name).toBe("Nova");
+    expect(result[0]?.bookingValue).toBe(100);
+    expect(result[0]?.collectedRevenue).toBe(40);
+  });
+});

@@ -17,7 +17,7 @@ Production-grade Express + TypeScript API foundation aligned with the Viyaan AI 
 ## Run
 
 1. Copy `backend/.env.example` to `backend/.env`.
-2. Fill Supabase and Groq values.
+2. Fill `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` plus Groq values as needed. Legacy `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` names remain supported during migration.
 3. Run `npm run dev:api`.
 
 ## Database

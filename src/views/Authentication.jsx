@@ -7,6 +7,16 @@ const EMPLOYEE_POSITIONS = [
   'AGM'
 ];
 
+// fetch() rejects with a TypeError ("Failed to fetch") when the API server is
+// unreachable (not running, wrong URL, or blocked by CORS). Turn that into an
+// actionable message instead of the raw browser error.
+function describeLoginError(err, fallback) {
+  if (err instanceof TypeError && /failed to fetch|networkerror|load failed/i.test(err.message || '')) {
+    return `Unable to reach the Viyaan API server (${API_BASE_URL}). Please make sure the backend is running and try again.`;
+  }
+  return err?.message || fallback;
+}
+
 function getOrCreateDeviceId() {
   const existing = localStorage.getItem('viyaan_device_id');
   if (existing) return existing;
@@ -137,7 +147,7 @@ export default function Authentication({ onLoginSuccess }) {
       onLoginSuccess();
     } catch (err) {
       setEntryState('idle');
-      setErrorMsg(err.message || 'Login failed. Please verify inputs.');
+      setErrorMsg(describeLoginError(err, 'Login failed. Please verify inputs.'));
     }
   };
 
@@ -185,7 +195,7 @@ export default function Authentication({ onLoginSuccess }) {
       onLoginSuccess();
     } catch (err) {
       setEntryState('idle');
-      setErrorMsg(err.message || 'Admin login failed.');
+      setErrorMsg(describeLoginError(err, 'Admin login failed.'));
     }
   };
 
@@ -228,7 +238,7 @@ export default function Authentication({ onLoginSuccess }) {
       onLoginSuccess();
     } catch (err) {
       setEntryState('idle');
-      setErrorMsg(err.message || 'Setup failed.');
+      setErrorMsg(describeLoginError(err, 'Setup failed.'));
     }
   };
 

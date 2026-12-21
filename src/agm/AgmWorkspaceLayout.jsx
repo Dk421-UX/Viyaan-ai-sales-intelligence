@@ -8,6 +8,7 @@ const TABS = [
   ['members',      'Team Members'],
   ['profiles',     'Profiles'],
   ['settings',     'Settings'],
+  ['sales-intelligence', 'Sales Intelligence'],
 ];
 
 /**
@@ -56,7 +57,7 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
     setIsMoreOpen(false);
   };
 
-  const isMoreActive = ['performance', 'profiles', 'settings'].includes(activeTab);
+  const isMoreActive = ['performance', 'profiles', 'settings', 'sales-intelligence'].includes(activeTab);
 
   return (
     <div className="agm-shell animate-fade-in">

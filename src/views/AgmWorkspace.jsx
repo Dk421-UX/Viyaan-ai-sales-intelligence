@@ -18,6 +18,7 @@ import AgmSupportModal  from '../agm/overlays/AgmSupportModal';
 
 // PerformanceDashboard stays as-is — untouched
 import PerformanceDashboard from './PerformanceDashboard';
+import SalesIntelligence from './SalesIntelligence';
 
 /**
  * AgmWorkspace
@@ -43,6 +44,7 @@ export default function AgmWorkspace({ onLogout }) {
       {ws.activeTab === 'performance' && (
         <PerformanceDashboard />
       )}
+      {ws.activeTab === 'sales-intelligence' && <SalesIntelligence />}
 
       {/* ── Team Entries tab ──────────────────────────────────────── */}
       {ws.activeTab === 'team-entries' && (
