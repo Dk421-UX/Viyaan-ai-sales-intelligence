@@ -9,7 +9,29 @@
 
 ## Critical defect investigation
 
-The deployed Vercel preview was inspected in a real browser during this pass. It still rendered the older bundle and reproduced the reported states: Meeting Command Center showed `The requested API route does not exist`, while AGM Sales Intelligence showed `No successful import`. This is evidence about that deployed preview, not evidence that the source branch is already deployed.
+An earlier Vercel preview was inspected during the previous investigation and rendered an older bundle. The current deployment verification below supersedes that observation: the current Vercel deployment is the Vite frontend from this branch, while the Render API remains stale.
+
+### Current production verification — 23 December 2026
+
+- Vercel project: `viyaan-ai-sales-intelligence` under `viyaanaiteam-4263s-projects`.
+- Vercel deployment: `3Bpb2tKchMNQ9pdFLLXpNSpUCFHm`, status `Ready`, branch `feature/sales-intelligence-upgrade`, commit `3e27619a2bdbb7ffa85302432c80040228b9d47a`.
+- Live frontend: `https://viyaan-ai-sales-intelligence-kgrcyftov.vercel.app/`. Browser inspection shows the current Vite `Excel Intelligence` page, including the current `Check these files` workflow; it is not the old Next.js page.
+- Frontend API base: `https://viyaan-ai-sales-intelligence-1.onrender.com/api/v1`, from `.env.production` and the deployed application configuration.
+- Render health probe: `GET /health` returns HTTP 200.
+- Render Excel probe: `POST /api/v1/sales-intelligence/preview` returns HTTP 404 with `ROUTE_NOT_FOUND` and `The requested API route does not exist`, before authentication or multipart parsing. The same Render instance also returns 404 for `/api/v1/meetings` and `/api/v1/sales-intelligence/imports`.
+- Deployed backend commit: not exposed by the public health response, and the Render dashboard/service configuration was not accessible in this session. The 404 proves it is not running the backend artifact from commit `3e27619`.
+- Production workbook result: blocked before workbook parsing. No production worksheet, column mapping or data-quality response can honestly be reported until Render deploys the repository backend.
+
+Required Render dashboard correction:
+
+1. Open the service serving `viyaan-ai-sales-intelligence-1.onrender.com` and confirm its repository is `Dk421-UX/Viyaan-ai-sales-intelligence`.
+2. Set the deploy branch to `feature/sales-intelligence-upgrade`.
+3. Use repository root `/` and the committed `Dockerfile`, or use build `npm ci && npm run build && npm run build:api` with start `npm run start:api`.
+4. Set health check path to `/health`, enable automatic deploys for the branch, and manually deploy the latest commit `3e27619a2bdbb7ffa85302432c80040228b9d47a`.
+5. Preserve the existing Supabase/database secrets and production values; do not add credentials to Git. Confirm `API_VERSION=v1` and `FRONTEND_ORIGIN` includes the Vercel domain.
+6. After deployment, verify `/health` and then send an authenticated multipart `POST` to `/api/v1/sales-intelligence/preview` with a real `.xlsx` file. The response must be HTTP 200 with `data.sheetName`, `data.columns`, `data.mapping`, `data.quality` and `data.preview` before the production issue is considered resolved.
+
+Vercel does not require a frontend artifact correction at this point: its current deployment is already the Vite build from the correct branch and commit. Its `VITE_API_URL` must remain the Render API base above.
 
 ### Excel preview API trace
 
@@ -23,7 +45,7 @@ The checked-in frontend and backend now use this single request contract:
 - Backend registration: `app.use('/api/v1', apiRouter)` → `apiRouter.use('/sales-intelligence', salesIntelligenceRouter)` → `salesIntelligenceRouter.post('/preview', uploadReports, ...)`.
 - Expected response: `{ ok: true, data: { filename, fileCount, sheetName, totalRows, columns, mapping, classification, suggestedDatasetType, duplicateRows, quality, preview } }`.
 
-The deployed URL inspected in Edge was a Next.js application serving `/_next/static/...` chunks, while this repository builds a Vite application serving `dist/assets/...`. Its AGM page still contained the old `Preview workbook` UI, whereas the checked-in source contains the current `Check these files` flow. That artifact mismatch is the root cause of the deployed screenshot: the browser is not running the Vite build from this branch, so the source route repair cannot take effect at that URL until the Vercel project is pointed at this repository/branch and redeployed. No new deployment URL or environment variable was invented.
+The previous URL inspected in Edge was a Next.js artifact, but the current Vercel deployment has replaced it with the Vite application and the current `Check these files` flow. The remaining production failure is the stale Render backend, not the current Vercel frontend. No new deployment URL or environment variable was invented.
 
 The exact production request was independently probed against the configured Render host: `POST https://viyaan-ai-sales-intelligence-1.onrender.com/api/v1/sales-intelligence/preview` returned HTTP `404` with `{"ok":false,"error":{"code":"ROUTE_NOT_FOUND","message":"The requested API route does not exist"}}`. `/health` on the same host returned HTTP `200`, while `/api/v1/meetings` and `/api/v1/sales-intelligence/imports` also returned the same route-not-found response. This identifies the deployed backend as an older/different API artifact, not an authentication, file-format or frontend response-shape failure. The source-side route is now verified by an authenticated integration test using a real multi-sheet XLSX with duplicate, invalid, and custom-field data.
 
@@ -66,7 +88,7 @@ The exact production request was independently probed against the configured Ren
 - End-to-end Excel upload through a real authenticated browser session against the redeployed branch.
 - Meeting import/save flows against live data.
 - Permission-filtered export behavior against live workspace data.
-- Local source browser QA: the local Vite URL rendered the login page in Edge, but authenticated AGM/meeting screens could not be exercised locally because no API/Supabase environment was configured. The deployed preview was inspected and confirmed to still be the older failing Next.js bundle; Preview workbook was not claimed as live-fixed.
+- Local source browser QA: the local Vite URL rendered the login page in Edge, but authenticated AGM/meeting screens could not be exercised locally because no API/Supabase environment was configured. The current deployed Vite page was inspected, but Preview workbook was not claimed as live-fixed because the production backend still returns 404 before parsing.
 
 ### Partially implemented
 
