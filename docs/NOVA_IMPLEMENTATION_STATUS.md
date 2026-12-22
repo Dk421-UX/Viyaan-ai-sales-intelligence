@@ -1,5 +1,16 @@
 # Nova implementation status
 
+## Latest enterprise transformation pass
+
+- Added genuine `.xlsx`, `.xls` and multi-sheet workbook parsing through the vetted `xlsx` dependency.
+- Added row-level quality classification, validation issue persistence, dataset type and reporting-period metadata.
+- Added ChatGPT Go external intelligence ZIP packages under `GET /api/v1/reports/export/:packageType`; Nova does not claim automatic ChatGPT upload.
+- Added filtered CSV/XLSX report downloads under `GET /api/v1/reports/:reportType`.
+- Added saved import mapping templates and versioned migration `021_intelligence_exports.sql`.
+- Added Meeting Command Center summary preview/confirmation for externally generated ChatGPT Go decisions and action items.
+- Added enterprise-width AGM shell, desktop sidebar navigation, reports navigation and a distinct manager operations view.
+- Added multi-sheet and date-filter unit coverage.
+
 ## Implemented
 
 - Preserved existing authentication, role checks, CRM modules, lazy workspace loading, and user edits.
@@ -21,8 +32,9 @@
 
 - Backend requires existing Supabase variables in `backend/.env` and migration `019_sales_intelligence_imports.sql`.
 - Supabase configuration now prefers `SUPABASE_PUBLISHABLE_KEY` for user-context clients and `SUPABASE_SECRET_KEY` for trusted backend clients; legacy key names remain compatibility fallbacks.
-- No spreadsheet parser is installed in this environment. The endpoint explicitly accepts CSV and rejects XLSX/XLS with a clear error; install and lock a vetted parser such as `xlsx` before enabling those formats.
-- AI, meetings, rich exports, and full project/customer analytics remain outside this verified implementation unit.
+- Supabase migrations `020_meeting_intelligence.sql` and `021_intelligence_exports.sql` must be applied to the target workspace before live persistence, template, quality metadata or export workflows can be verified.
+- ChatGPT Go remains an external workflow: Nova generates downloadable packages and specialised prompts; it does not upload data to ChatGPT automatically.
+- Full customer/payment reconciliation, inventory modelling, PDF reporting and pixel-level browser verification remain outside this verified implementation unit.
 - Representative Supabase data and credentials were unavailable, so persistence, login latency, and live import verification remain unverified.
 
 ## Run locally

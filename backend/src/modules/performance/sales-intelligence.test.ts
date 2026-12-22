@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import XLSX from "xlsx";
-import { calculateSalesSummary, groupSalesRows, inspectSalesRows, parseCsv, parseSpreadsheet, suggestSalesColumnMappings } from "./sales-intelligence.js";
+import { calculateSalesSummary, filterSalesRows, groupSalesRows, inspectSalesRows, parseCsv, parseSpreadsheet, suggestSalesColumnMappings } from "./sales-intelligence.js";
 
 describe("sales intelligence import engine", () => {
   it("parses quoted CSV and maps business columns", () => {
@@ -42,5 +42,15 @@ describe("sales intelligence import engine", () => {
     const parsed = parseSpreadsheet(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }), "monthly-sales.xlsx");
     expect(parsed.sheetName).toBe("Monthly Sales");
     expect(parsed.rows[0]?.Project).toBe("Nova");
+  });
+
+  it("combines workbook sheets and applies reporting filters", () => {
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["Project", "Booking Date"], ["Nova", "2026-01-01"]]), "Jan");
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["Project", "Booking Date"], ["Other", "2026-02-01"]]), "Feb");
+    const parsed = parseSpreadsheet(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }), "quarter.xlsx");
+    expect(parsed.sheetNames).toEqual(["Jan", "Feb"]);
+    const mappedRows = parsed.rows.map(row => ({ project_name: row.Project, booking_date: row["Booking Date"] }));
+    expect(filterSalesRows(mappedRows, { from: "2026-02-01", to: "2026-02-28" }).map(row => row.project_name)).toEqual(["Other"]);
   });
 });

@@ -20,6 +20,8 @@ import AgmSupportModal  from '../agm/overlays/AgmSupportModal';
 import PerformanceDashboard from './PerformanceDashboard';
 import SalesIntelligence from './SalesIntelligence';
 import MeetingCommandCenter from './MeetingCommandCenter';
+import ReportsCenter from './ReportsCenter';
+import SalesManagerCommandCenter from './SalesManagerCommandCenter';
 
 /**
  * AgmWorkspace
@@ -47,6 +49,8 @@ export default function AgmWorkspace({ onLogout }) {
       )}
       {ws.activeTab === 'sales-intelligence' && <SalesIntelligence />}
       {ws.activeTab === 'meetings' && <MeetingCommandCenter />}
+      {ws.activeTab === 'reports' && <ReportsCenter />}
+      {ws.activeTab === 'operations' && <SalesManagerCommandCenter />}
 
       {/* ── Team Entries tab ──────────────────────────────────────── */}
       {ws.activeTab === 'team-entries' && (

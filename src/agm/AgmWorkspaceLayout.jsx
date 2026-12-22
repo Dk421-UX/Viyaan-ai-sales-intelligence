@@ -10,6 +10,8 @@ const TABS = [
   ['settings',     'Settings'],
   ['sales-intelligence', 'Sales Intelligence'],
   ['meetings',       'Meetings'],
+  ['reports',        'Reports'],
+  ['operations',     'Manager Operations'],
 ];
 
 /**
@@ -58,7 +60,7 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
     setIsMoreOpen(false);
   };
 
-  const isMoreActive = ['performance', 'profiles', 'settings', 'sales-intelligence', 'meetings'].includes(activeTab);
+  const isMoreActive = ['performance', 'profiles', 'settings', 'sales-intelligence', 'meetings', 'reports', 'operations'].includes(activeTab);
 
   return (
     <div className="agm-shell animate-fade-in">
@@ -82,24 +84,16 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
         </div>
 
         {/* Desktop Navigation Tabs (Hidden on Mobile) */}
-        {!isMobile && (
-          <nav className="agm-nav__tabs" aria-label="Workspace navigation">
-            {TABS.map(([tabId, label]) => (
-              <button
-                key={tabId}
-                className={`agm-tab-btn ${activeTab === tabId ? 'agm-tab-btn--active' : ''}`}
-                onClick={() => setActiveTab(tabId)}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-        )}
+        {!isMobile && <span className="agm-nav__context">Management command center</span>}
       </header>
 
       {/* Main Content Area */}
-      <div className="agm-stack">
-        {children}
+      <div className="agm-workspace-frame">
+        {!isMobile && <aside className="agm-sidebar" aria-label="Workspace navigation">
+          <div className="agm-sidebar__heading">Workspace</div>
+          {TABS.map(([tabId, label]) => <button key={tabId} className={`agm-sidebar__item ${activeTab === tabId ? 'agm-sidebar__item--active' : ''}`} onClick={() => setActiveTab(tabId)}><span className="agm-sidebar__dot" />{label}</button>)}
+        </aside>}
+        <main className="agm-workspace-main"><div className="agm-stack">{children}</div></main>
       </div>
 
       {/* Mobile Bottom Navigation (Hidden on Desktop) */}
@@ -186,6 +180,14 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
 
                   <button className={`agm-mobile-more-option ${activeTab === 'meetings' ? 'agm-tab-btn--active' : ''}`} onClick={() => selectMobileTab('meetings')}>
                     <span className="agm-mobile-more-option-icon">✓</span><div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Meeting Command Center</div><div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Prepare meetings and track actions</div></div>
+                  </button>
+
+                  <button className={`agm-mobile-more-option ${activeTab === 'reports' ? 'agm-tab-btn--active' : ''}`} onClick={() => selectMobileTab('reports')}>
+                    <span className="agm-mobile-more-option-icon">▤</span><div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Reports & Exports</div><div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Download filtered business reports</div></div>
+                  </button>
+
+                  <button className={`agm-mobile-more-option ${activeTab === 'operations' ? 'agm-tab-btn--active' : ''}`} onClick={() => selectMobileTab('operations')}>
+                    <span className="agm-mobile-more-option-icon">⌁</span><div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 800 }}>Manager Operations</div><div style={{ fontSize: 10, color: 'var(--text-secondary)', fontWeight: 400 }}>Monitor team execution and follow-ups</div></div>
                   </button>
 
                   <button

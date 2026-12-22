@@ -70,7 +70,21 @@ export function inspectSalesRows(rows: SalesRow[], mapping: Record<string, strin
     seen.add(key);
   });
   const missing = Object.fromEntries(Object.entries(mapping).map(([header, field]) => [field, rows.filter(row => row[header] == null || String(row[header]).trim() === "").length]));
-  return { summary, duplicateRows: duplicates.size, missingValues: missing, preview: rows.slice(0, 20) };
+  const issues = rows.flatMap((row, index) => {
+    const rowIssues: Array<{ row: number; severity: "warning" | "invalid"; field: string; message: string }> = [];
+    for (const [header, field] of Object.entries(mapping)) {
+      const raw = String(row[header] ?? "").trim();
+      if (!raw) continue;
+      if (["booking_value", "collected_revenue", "booking_count", "enquiry_count", "site_visit_count"].includes(field)) {
+        const value = Number(raw.replace(/[,₹$ ]/g, ""));
+        if (!Number.isFinite(value)) rowIssues.push({ row: index + 2, severity: "invalid", field, message: "Expected a numeric value." });
+        else if (value < 0) rowIssues.push({ row: index + 2, severity: "invalid", field, message: "Negative values require review." });
+      }
+      if (field.endsWith("_date") && Number.isNaN(Date.parse(raw))) rowIssues.push({ row: index + 2, severity: "invalid", field, message: "Expected a valid date." });
+    }
+    return rowIssues;
+  });
+  return { summary, duplicateRows: duplicates.size, missingValues: missing, quality: { validRows: Math.max(rows.length - new Set(issues.filter(issue => issue.severity === "invalid").map(issue => issue.row)).size, 0), warningRows: 0, invalidRows: new Set(issues.filter(issue => issue.severity === "invalid").map(issue => issue.row)).size, issues: issues.slice(0, 500) }, preview: rows.slice(0, 20) };
 }
 
 export function parseCsv(text: string, maxRows = 10000): { headers: string[]; rows: SalesRow[] } {
@@ -100,25 +114,27 @@ export function parseCsv(text: string, maxRows = 10000): { headers: string[]; ro
   return { headers, rows };
 }
 
-export function parseSpreadsheet(buffer: Buffer, filename: string, maxRows = 10000): { sheetName: string; headers: string[]; rows: SalesRow[] } {
+export function parseSpreadsheet(buffer: Buffer, filename: string, maxRows = 10000): { sheetName: string; sheetNames: string[]; headers: string[]; rows: SalesRow[] } {
   if (/\.csv$/i.test(filename)) {
     const parsed = parseCsv(buffer.toString("utf8"), maxRows);
-    return { sheetName: "CSV", ...parsed };
+    return { sheetName: "CSV", sheetNames: ["CSV"], ...parsed };
   }
   if (!/\.(xlsx|xls)$/i.test(filename)) throw Object.assign(new Error("Supported files are .xlsx, .xls and .csv."), { status: 415, code: "UNSUPPORTED_FILE" });
   const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true, dense: true });
-  const firstSheet = workbook.SheetNames[0];
-  if (!firstSheet) throw Object.assign(new Error("The workbook contains no sheets."), { status: 422, code: "EMPTY_WORKBOOK" });
-  const sheet = workbook.Sheets[firstSheet];
-  if (!sheet) throw Object.assign(new Error("The first worksheet could not be read."), { status: 422, code: "INVALID_WORKBOOK" });
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false })
-    .filter(row => Array.isArray(row) && row.some(cell => String(cell ?? "").trim()))
-    .slice(0, maxRows + 1);
-  const headerRow = matrix[0] ?? [];
-  const headers = headerRow.map((header, index) => String(header ?? "").trim() || `Column ${index + 1}`);
-  if (headers.length === 0 || headers.every(header => /^Column \d+$/.test(header))) throw Object.assign(new Error("The first worksheet row must contain column names."), { status: 422, code: "MISSING_HEADERS" });
-  const rows = matrix.slice(1).map(row => Object.fromEntries(headers.map((header, index) => [header, String(row[index] ?? "").trim()]))) as SalesRow[];
-  return { sheetName: firstSheet, headers, rows };
+  const sheetRows = workbook.SheetNames.map(sheetName => {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) return { sheetName, headers: [], rows: [] as SalesRow[] };
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false }).filter(row => Array.isArray(row) && row.some(cell => String(cell ?? "").trim())).slice(0, maxRows + 1);
+    const headerRow = matrix[0] ?? [];
+    const headers = headerRow.map((header, index) => String(header ?? "").trim() || `Column ${index + 1}`);
+    const rows = matrix.slice(1).map(row => Object.fromEntries(headers.map((header, index) => [header, String(row[index] ?? "").trim()])));
+    return { sheetName, headers, rows: rows.map(row => ({ ...row, source_sheet: sheetName })) as SalesRow[] };
+  }).filter(item => item.headers.length > 0 && item.rows.length > 0);
+  const firstHeaders = sheetRows[0]?.headers ?? [];
+  if (!firstHeaders.length || firstHeaders.every(header => /^Column \d+$/.test(header))) throw Object.assign(new Error("The workbook must contain a header row."), { status: 422, code: "MISSING_HEADERS" });
+  const headers = Array.from(new Set(sheetRows.flatMap(item => item.headers)));
+  const rows = sheetRows.flatMap(item => item.rows).slice(0, maxRows);
+  return { sheetName: sheetRows.map(item => item.sheetName).join(", "), sheetNames: sheetRows.map(item => item.sheetName), headers, rows };
 }
 
 export function groupSalesRows(rows: SalesRow[], field: "project_name" | "employee_name" | "lead_source") {
@@ -129,4 +145,17 @@ export function groupSalesRows(rows: SalesRow[], field: "project_name" | "employ
   });
   const mapping = Object.fromEntries(["enquiry_count", "site_visit_count", "booking_count", "booking_value", "collected_revenue"].map(value => [value, value]));
   return Array.from(groups, ([name, groupedRows]) => ({ name, ...calculateSalesSummary(groupedRows, mapping) })).sort((left, right) => right.bookings - left.bookings);
+}
+
+export function filterSalesRows(rows: SalesRow[], filters: { from?: string | undefined; to?: string | undefined; project?: string | undefined; employee?: string | undefined; source?: string | undefined }) {
+  const from = filters.from ? Date.parse(filters.from) : null;
+  const to = filters.to ? Date.parse(filters.to) : null;
+  return rows.filter(row => {
+    if (filters.project && String(row.project_name ?? "") !== filters.project) return false;
+    if (filters.employee && String(row.employee_name ?? "") !== filters.employee) return false;
+    if (filters.source && String(row.lead_source ?? "") !== filters.source) return false;
+    if (from === null && to === null) return true;
+    const date = Date.parse(String(row.booking_date ?? row.enquiry_date ?? ""));
+    return Number.isFinite(date) && (from === null || date >= from) && (to === null || date <= to);
+  });
 }

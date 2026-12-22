@@ -135,25 +135,24 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (min-width: 768px) {
-  /* Tablet layout: Adaptive and centered B2B portal */
+  /* Enterprise workspace canvas */
   .app-viewport {
-    max-width: 650px;
-    height: 92vh;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    margin-top: 4vh;
-    box-shadow: var(--shadow-card);
+    max-width: 100%;
+    height: 100vh;
+    border-radius: 0;
+    border: none;
+    margin-top: 0;
   }
 }
 
 @media (min-width: 1200px) {
-  /* Laptop / Desktop Layout: Elegant centered conversation canvas */
+  /* Desktop management environment */
   .app-viewport {
-    max-width: 800px;
-    height: 92vh;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    margin-top: 4vh;
+    max-width: 100%;
+    height: 100vh;
+    border-radius: 0;
+    border: none;
+    margin-top: 0;
   }
 }
 

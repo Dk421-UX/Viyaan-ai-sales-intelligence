@@ -8,6 +8,7 @@ import { supabaseAdmin } from "../../config/supabase.js";
 export const meetingsRouter = Router();
 const meetingSchema = z.object({ title: z.string().trim().min(2).max(200), meetingType: z.string().trim().max(60).default("sales_review"), scheduledAt: z.string().datetime(), objectives: z.array(z.string().trim().min(1).max(300)).max(20).default([]), agenda: z.string().max(10000).default("") });
 const actionSchema = z.object({ title: z.string().trim().min(2).max(200), description: z.string().max(5000).default(""), assignedEmployeeId: z.string().uuid().nullable().default(null), relatedProjectId: z.string().uuid().nullable().default(null), priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"), dueAt: z.string().datetime().nullable().default(null) });
+const summarySchema = z.object({ summary: z.string().trim().min(20).max(30000) });
 meetingsRouter.use(authenticate, requireWorkspace, requireMinimumRole("manager"));
 
 meetingsRouter.get("/", async (req, res) => {
@@ -27,6 +28,27 @@ meetingsRouter.post("/", async (req, res) => {
   const { data, error } = await supabaseAdmin.from("sales_meetings").insert({ workspace_id: workspaceId, created_by: req.auth!.workspace!.employeeId, title: parsed.data.title, meeting_type: parsed.data.meetingType, scheduled_at: parsed.data.scheduledAt, objectives: parsed.data.objectives, agenda: parsed.data.agenda }).select("*").single();
   if (error) return res.status(503).json({ ok: false, error: { code: "MEETING_CREATE_FAILED", message: "Meeting could not be saved." } });
   return res.status(201).json({ ok: true, data });
+});
+
+meetingsRouter.post("/import-summary/preview", async (req, res) => {
+  const parsed = summarySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: { code: "INVALID_SUMMARY", message: "Paste a meeting summary of at least 20 characters." } });
+  const lines = parsed.data.summary.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const decisions = lines.filter(line => /^(decision|decided)\s*:/i.test(line)).map(line => line.replace(/^(decision|decided)\s*:\s*/i, ""));
+  const actions = lines.filter(line => /^(action|todo|task)\s*:/i.test(line)).map(line => ({ title: line.replace(/^(action|todo|task)\s*:\s*/i, ""), description: "Extracted from the pasted ChatGPT Go meeting summary.", priority: "normal", dueAt: null }));
+  return res.json({ ok: true, data: { decisions, actions, requiresConfirmation: true, note: "Nothing has been saved. Review the extracted items and explicitly confirm them." } });
+});
+
+meetingsRouter.post("/import-summary/confirm", async (req, res) => {
+  const body = z.object({ meetingId: z.string().uuid(), decisions: z.array(z.string().trim().min(1).max(500)).max(50), actions: z.array(actionSchema).max(50) }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ ok: false, error: { code: "INVALID_CONFIRMATION", message: "Confirm with a valid meeting and reviewed items." } });
+  const workspaceId = req.auth!.workspace!.workspaceId;
+  const { data: meeting, error: meetingError } = await supabaseAdmin.from("sales_meetings").update({ decisions: body.data.decisions, updated_at: new Date().toISOString() }).eq("id", body.data.meetingId).eq("workspace_id", workspaceId).select("id").single();
+  if (meetingError || !meeting) return res.status(404).json({ ok: false, error: { code: "MEETING_NOT_FOUND", message: "Meeting was not found." } });
+  const actionRows = body.data.actions.map(action => ({ workspace_id: workspaceId, meeting_id: body.data.meetingId, title: action.title, description: action.description, assigned_employee_id: action.assignedEmployeeId, related_project_id: action.relatedProjectId, priority: action.priority, due_at: action.dueAt }));
+  const { data: saved, error } = actionRows.length ? await supabaseAdmin.from("sales_meeting_actions").insert(actionRows).select("*") : { data: [], error: null };
+  if (error) return res.status(503).json({ ok: false, error: { code: "SUMMARY_SAVE_FAILED", message: "Reviewed meeting items could not be saved." } });
+  return res.status(201).json({ ok: true, data: { meetingId: body.data.meetingId, decisionsSaved: body.data.decisions.length, actions: saved ?? [] } });
 });
 
 meetingsRouter.patch("/:id", async (req, res) => {
