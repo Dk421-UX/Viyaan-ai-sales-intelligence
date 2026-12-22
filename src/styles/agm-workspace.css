@@ -172,6 +172,7 @@
 .agm-sidebar__item--active { background: var(--accent-primary-alpha); color: var(--accent-primary); }
 .agm-sidebar__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; }
 .agm-sidebar__item--active .agm-sidebar__dot { opacity: 1; }
+.agm-sidebar__attribution { margin: var(--sp-8) var(--sp-3) 0; color: var(--text-tertiary); font-size: 10px; line-height: 1.5; }
 .agm-workspace-main { flex: 1; min-width: 0; padding: var(--sp-6); overflow: auto; }
 
 @media (max-width: 767px) {

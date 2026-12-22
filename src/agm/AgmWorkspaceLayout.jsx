@@ -92,6 +92,7 @@ export default function AgmWorkspaceLayout({ teamName, activeTab, setActiveTab, 
         {!isMobile && <aside className="agm-sidebar" aria-label="Workspace navigation">
           <div className="agm-sidebar__heading">Workspace</div>
           {TABS.map(([tabId, label]) => <button key={tabId} className={`agm-sidebar__item ${activeTab === tabId ? 'agm-sidebar__item--active' : ''}`} onClick={() => setActiveTab(tabId)}><span className="agm-sidebar__dot" />{label}</button>)}
+          <div className="agm-sidebar__attribution">Technology by Viyaan AI<br />Client workspace: Nova Life Space</div>
         </aside>}
         <main className="agm-workspace-main"><div className="agm-stack">{children}</div></main>
       </div>

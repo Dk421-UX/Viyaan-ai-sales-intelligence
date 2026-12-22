@@ -120,6 +120,15 @@ h1, h2, h3, h4, h5, h6 {
   letter-spacing: -0.02em;
 }
 
+.eyebrow {
+  display: inline-block;
+  color: var(--accent-primary);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
 /* Responsive Viewport layout */
 .app-viewport {
   width: 100%;

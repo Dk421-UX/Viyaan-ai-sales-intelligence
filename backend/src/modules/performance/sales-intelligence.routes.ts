@@ -7,11 +7,13 @@ import { requireWorkspace } from "../../middleware/workspace.js";
 import { requireMinimumRole } from "../../middleware/authorization.js";
 import { supabaseAdmin } from "../../config/supabase.js";
 import { calculateSalesSummary, filterSalesRows, groupSalesRows, inspectSalesRows, parseSpreadsheet, suggestSalesColumnMappings, type SalesRow } from "./sales-intelligence.js";
+import { TtlCache } from "../../utils/ttl-cache.js";
 
 export const salesIntelligenceRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
 const mappingSchema = z.record(z.string().max(200), z.string().max(80));
 const importSchema = z.object({ mapping: mappingSchema, duplicateMode: z.enum(["skip", "include"]).default("skip"), datasetType: z.string().trim().max(80).default("sales_report"), reportingPeriodStart: z.string().date().nullable().default(null), reportingPeriodEnd: z.string().date().nullable().default(null) });
+const summaryCache = new TtlCache<{ asOf: string; rows: number; enquiries: number; visits: number; bookings: number; bookingValue: number; collectedRevenue: number; outstandingValue: number; conversionRate: number | null; enquiryToVisitRate: number | null; visitToBookingRate: number | null; byProject: unknown[]; byEmployee: unknown[]; byLeadSource: unknown[]; dataQuality: { sourceRows: number; reliable: boolean; note: string } }>(10_000);
 salesIntelligenceRouter.use(authenticate, requireWorkspace, requireMinimumRole("manager"));
 
 function parseUpload(req: Request) {
@@ -51,8 +53,13 @@ salesIntelligenceRouter.post("/import", upload.single("file"), async (req, res) 
     const rows = parsed.rows.map((row, index) => { const recordHash = crypto.createHash("sha256").update(JSON.stringify(row)).digest("hex"); const duplicate = seen.has(recordHash); seen.add(recordHash); const issues = issueByRow.get(index + 2) ?? []; return { workspace_id: workspaceId, import_id: history.id, source_row: index + 2, record_hash: recordHash, raw_data: row, mapped_data: Object.fromEntries(Object.entries(body.mapping).map(([header, field]) => [field, row[header] ?? null])), quality_status: duplicate ? "duplicate" : issues.length ? "invalid" : "valid", validation_issues: issues }; }).filter(row => body.duplicateMode === "include" || row.quality_status !== "duplicate");
     const { error: rowError } = rows.length ? await supabaseAdmin.from("sales_import_rows").insert(rows) : { error: null };
     if (rowError) { await supabaseAdmin.from("sales_imports").update({ status: "failed", error_count: rows.length, completed_at: new Date().toISOString() }).eq("id", history.id); throw Object.assign(new Error("Validated rows could not be persisted."), { status: 503, code: "IMPORT_PERSIST_FAILED" }); }
-    await supabaseAdmin.from("sales_imports").update({ status: "completed", imported_rows: rows.length, skipped_rows: parsed.rows.length - rows.length, completed_at: new Date().toISOString(), mapping: body.mapping }).eq("id", history.id);
-    return res.status(201).json({ ok: true, data: { importId: history.id, totalRows: parsed.rows.length, importedRows: rows.length, skippedRows: parsed.rows.length - rows.length, summary: calculateSalesSummary(parsed.rows, body.mapping) } });
+    const validRows = rows.filter(row => row.quality_status === "valid" || row.quality_status === "warning").length;
+    const invalidRows = rows.filter(row => row.quality_status === "invalid").length;
+    const duplicateRows = parsed.rows.length - rows.length;
+    await supabaseAdmin.from("sales_imports").update({ status: "completed", imported_rows: validRows, skipped_rows: duplicateRows, error_count: invalidRows, completed_at: new Date().toISOString(), mapping: body.mapping }).eq("id", history.id);
+    summaryCache.deleteByPrefix(`${workspaceId}:`);
+    const validMappedRows = rows.filter(row => row.quality_status === "valid" || row.quality_status === "warning").map(row => row.mapped_data as SalesRow);
+    return res.status(201).json({ ok: true, data: { importId: history.id, totalRows: parsed.rows.length, importedRows: validRows, invalidRows, skippedRows: duplicateRows, summary: calculateSalesSummary(validMappedRows, Object.fromEntries(Object.values(body.mapping).map(field => [field, field]))) } });
   } catch (error) { return responseError(res, error); }
 });
 
@@ -65,19 +72,24 @@ salesIntelligenceRouter.get("/imports", async (req, res) => {
 
 salesIntelligenceRouter.get("/summary", async (req, res) => {
   const workspaceId = req.auth!.workspace!.workspaceId;
-  const { data, error } = await supabaseAdmin.from("sales_import_rows").select("mapped_data").eq("workspace_id", workspaceId).limit(10000);
+  const cacheKey = `${workspaceId}:${JSON.stringify(req.query)}`;
+  const cached = summaryCache.get(cacheKey);
+  if (cached) return res.json({ ok: true, data: cached });
+  const { data, error } = await supabaseAdmin.from("sales_import_rows").select("mapped_data,quality_status").eq("workspace_id", workspaceId).in("quality_status", ["valid", "warning"]).limit(20000);
   if (error) return responseError(res, Object.assign(new Error("Could not load sales analytics."), { status: 503 }));
   const rows = filterSalesRows((data ?? []).map(item => item.mapped_data as SalesRow), { from: typeof req.query.from === "string" ? req.query.from : undefined, to: typeof req.query.to === "string" ? req.query.to : undefined, project: typeof req.query.project === "string" ? req.query.project : undefined, employee: typeof req.query.employee === "string" ? req.query.employee : undefined, source: typeof req.query.source === "string" ? req.query.source : undefined });
   const mapping = Object.fromEntries(["enquiry_count", "site_visit_count", "booking_count", "booking_value", "collected_revenue"].map(field => [field, field]));
   const summary = calculateSalesSummary(rows, mapping);
-  return res.json({ ok: true, data: { asOf: new Date().toISOString(), ...summary, byProject: groupSalesRows(rows, "project_name"), byEmployee: groupSalesRows(rows, "employee_name"), byLeadSource: groupSalesRows(rows, "lead_source"), dataQuality: { sourceRows: rows.length, reliable: rows.length > 0, note: rows.length ? "Calculated from imported source rows." : "No imported sales rows are available." } } });
+  const result = { asOf: new Date().toISOString(), ...summary, byProject: groupSalesRows(rows, "project_name"), byEmployee: groupSalesRows(rows, "employee_name"), byLeadSource: groupSalesRows(rows, "lead_source"), dataQuality: { sourceRows: rows.length, reliable: rows.length > 0, note: rows.length ? "Calculated from valid imported source rows." : "No valid imported sales rows are available." } };
+  summaryCache.set(cacheKey, result);
+  return res.json({ ok: true, data: result });
 });
 
 salesIntelligenceRouter.post("/analyst", async (req, res) => {
   const question = String(req.body?.question ?? "").trim();
   if (!question) return responseError(res, Object.assign(new Error("Ask a question about the imported sales data."), { status: 400, code: "QUESTION_REQUIRED" }));
   const workspaceId = req.auth!.workspace!.workspaceId;
-  const { data, error } = await supabaseAdmin.from("sales_import_rows").select("mapped_data,created_at").eq("workspace_id", workspaceId).limit(10000);
+  const { data, error } = await supabaseAdmin.from("sales_import_rows").select("mapped_data,created_at").eq("workspace_id", workspaceId).in("quality_status", ["valid", "warning"]).limit(10000);
   if (error) return responseError(res, Object.assign(new Error("Could not load sales evidence."), { status: 503, code: "ANALYST_DATA_UNAVAILABLE" }));
   const rows = (data ?? []).map(item => item.mapped_data as SalesRow);
   const mapping = Object.fromEntries(["enquiry_count", "site_visit_count", "booking_count", "booking_value", "collected_revenue"].map(field => [field, field]));

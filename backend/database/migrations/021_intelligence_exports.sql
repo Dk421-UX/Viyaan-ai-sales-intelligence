@@ -18,3 +18,5 @@ alter table sales_import_rows add column if not exists validation_issues jsonb n
 alter table sales_imports add column if not exists dataset_type text not null default 'sales_report';
 alter table sales_imports add column if not exists reporting_period_start date;
 alter table sales_imports add column if not exists reporting_period_end date;
+create index if not exists idx_sales_import_rows_workspace_import on sales_import_rows(workspace_id, import_id, source_row);
+create index if not exists idx_sales_import_rows_workspace_quality on sales_import_rows(workspace_id, quality_status, created_at desc);

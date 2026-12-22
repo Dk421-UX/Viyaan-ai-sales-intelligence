@@ -15,7 +15,7 @@ const reportTypes = ["executive", "monthly-sales", "quarterly-sales", "project-p
 const querySchema = z.object({ from: z.string().optional(), to: z.string().optional(), project: z.string().optional(), employee: z.string().optional(), source: z.string().optional() });
 
 async function loadRows(workspaceId: string) {
-  const { data, error } = await supabaseAdmin.from("sales_import_rows").select("mapped_data,raw_data,source_row,import_id,created_at").eq("workspace_id", workspaceId).order("created_at", { ascending: true }).limit(50000);
+  const { data, error } = await supabaseAdmin.from("sales_import_rows").select("mapped_data,source_row,import_id,created_at").eq("workspace_id", workspaceId).in("quality_status", ["valid", "warning"]).order("created_at", { ascending: true }).limit(50000);
   if (error) throw Object.assign(new Error("Imported sales data is unavailable."), { status: 503, code: "REPORT_DATA_UNAVAILABLE" });
   return (data ?? []).map(item => ({ ...(item.mapped_data as SalesRow), _source_row: item.source_row, _import_id: item.import_id, _created_at: item.created_at }));
 }

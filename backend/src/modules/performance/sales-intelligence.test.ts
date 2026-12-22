@@ -25,6 +25,17 @@ describe("sales intelligence import engine", () => {
     expect(result.missingValues.employee_name).toBe(0);
   });
 
+  it("keeps invalid financial and date values out of the valid row set", () => {
+    const result = inspectSalesRows(
+      [{ employee: "Asha", booking: "-500", bookingDate: "not-a-date" }],
+      { employee: "employee_name", booking: "booking_value", bookingDate: "booking_date" },
+    );
+    expect(result.quality.validRows).toBe(0);
+    expect(result.quality.invalidRows).toBe(1);
+    expect(result.quality.issues[0]?.severity).toBe("invalid");
+    expect(result.quality.issues.length).toBeGreaterThan(0);
+  });
+
   it("groups verified rows without mixing financial measures", () => {
     const result = groupSalesRows([
       { project_name: "Nova", booking_count: "2", booking_value: "100", collected_revenue: "40" },
