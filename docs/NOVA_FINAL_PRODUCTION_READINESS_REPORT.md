@@ -47,10 +47,10 @@ The exact production request was independently probed against the configured Ren
 ### Implemented and verified locally
 
 - React/Vite production build and backend TypeScript build.
-- API/unit/integration tests: 9 files and 56 tests passed, including an authenticated multipart request to `POST /api/v1/sales-intelligence/preview`.
+- API/unit/integration tests: 9 files and 58 tests passed, including authenticated multipart requests to `POST /api/v1/sales-intelligence/preview` for CSV, XLSX and XLS.
 - Authentication, workspace and role middleware behavior covered by the existing API tests.
 - Deterministic sales parsing, column suggestions, financial separation, filtering, grouping and quality inspection.
-- CSV/XLS/XLSX upload path in the frontend and backend, including multi-sheet spreadsheet parsing. The route-level integration test uses a real XLSX with custom fields, an exact duplicate, an invalid date and a negative amount, and verifies the returned mapping and quality issues.
+- CSV/XLS/XLSX upload path in the frontend and backend, including multi-sheet spreadsheet parsing. The route-level integration tests use real CSV, XLS and multi-sheet XLSX files; the XLSX case includes custom fields, an exact duplicate, an invalid date and a negative amount, and verifies the returned mapping and quality issues.
 - Quality-aware persistence logic: valid/warning rows contribute to metrics; invalid and duplicate rows are retained for review/audit and excluded from totals.
 - Unified AGM workspace shell, navigation hierarchy, role-specific Manager Operations workspace and responsive design-token system.
 - ChatGPT Go package generation workflow that creates downloadable structured packages and prompts for external ChatGPT Go use; no internal LLM chat clone was added.
