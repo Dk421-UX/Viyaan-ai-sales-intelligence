@@ -20,6 +20,7 @@ vi.mock("./config/supabase.js", () => {
     insert: vi.fn().mockReturnThis(),
     update: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
     is: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     range: vi.fn().mockReturnThis(),
@@ -30,7 +31,7 @@ vi.mock("./config/supabase.js", () => {
         id: "d9b23b32-cd21-4fa3-a8df-6bf9613589b2",
         workspace_id: "00000000-0000-0000-0000-000000000000",
         employee_id: "e9b23b32-cd21-4fa3-a8df-6bf9613589b3",
-        role_code: "employee",
+        role_code: "manager",
         permissions: ["projects:read", "projects:write", "customers:read", "customers:write", "conversations:read", "conversations:write", "knowledge:read"]
       },
       error: null
@@ -40,7 +41,7 @@ vi.mock("./config/supabase.js", () => {
         data: [{
           workspace_id: "00000000-0000-0000-0000-000000000000",
           employee_id: "e9b23b32-cd21-4fa3-a8df-6bf9613589b3",
-          role_code: "employee",
+          role_code: "manager",
           permissions: ["projects:read", "projects:write", "customers:read", "customers:write", "conversations:read", "conversations:write", "knowledge:read"]
         }],
         error: null
@@ -102,5 +103,30 @@ describe("Viyaan AI Integration Endpoints", () => {
       .set("x-workspace-id", "00000000-0000-0000-0000-000000000000");
 
     expect(response.status).toBe(200);
+  });
+
+  it("serves the registered meeting and template routes", async () => {
+    const meetingResponse = await request(app)
+      .get("/api/v1/meetings")
+      .set("Authorization", "Bearer valid-token")
+      .set("x-workspace-id", "00000000-0000-0000-0000-000000000000");
+    expect(meetingResponse.status).toBe(200);
+    expect(meetingResponse.body.data).toHaveProperty("meetings");
+
+    const templateResponse = await request(app)
+      .get("/api/v1/reports/templates/list")
+      .set("Authorization", "Bearer valid-token")
+      .set("x-workspace-id", "00000000-0000-0000-0000-000000000000");
+    expect(templateResponse.status).toBe(200);
+  });
+
+  it("generates an intelligence ZIP through the registered export route", async () => {
+    const response = await request(app)
+      .get("/api/v1/reports/export/agm-executive")
+      .set("Authorization", "Bearer valid-token")
+      .set("x-workspace-id", "00000000-0000-0000-0000-000000000000");
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toContain("application/zip");
+    expect(response.headers["content-disposition"]).toContain("nova-agm-executive-intelligence.zip");
   });
 });

@@ -7,12 +7,31 @@
 - Delivery is based on the enterprise transformation already present on the branch plus the final hardening changes in this pass.
 - No credentials, `.env` files, or production deployment changes were added.
 
+## Critical defect investigation
+
+The deployed Vercel preview was inspected in a real browser during this pass. It still rendered the older bundle and reproduced the reported states: Meeting Command Center showed `The requested API route does not exist`, while AGM Sales Intelligence showed `No successful import`. This is evidence about that deployed preview, not evidence that the source branch is already deployed.
+
+### Meeting root cause and repair
+
+- The source branch's canonical frontend path is `/meetings`, and the backend registers `apiRouter.use("/meetings", meetingsRouter)`. The current source did not have a missing canonical route; the deployed preview was running a mixed/stale application bundle or an older backend deployment.
+- The meeting API had no explicit migration-state diagnosis, and an unapplied `020_meeting_intelligence.sql` could surface as an opaque unavailable/route-like failure from the UI.
+- The repair adds a backward-compatible `/meeting` alias for older frontend bundles, explicit migration-required responses, participant persistence, meeting retrieval/editing, preparation context, action creation/status updates and a complete review-confirm workflow.
+- The meeting UI now calls the registered routes, loads participants, schedules and edits meetings, creates accountable actions and surfaces backend errors rather than hiding them.
+
+### Excel/package root cause and repair
+
+- Package download used a raw `fetch` and replaced every non-2xx response with `The analysis package could not be generated`, hiding the server's actual error.
+- Summary/report/package queries depended on `quality_status` from migration 021 without an actionable fallback or migration message. The repaired report and summary loaders can read legacy imported rows for read-only analysis, while new imports return a precise migration-required error when required schema is missing.
+- `/reports/templates/list` was declared after the dynamic `/:reportType` route, so it was interpreted as an unknown report. Static template routes now precede the dynamic route.
+- The download handler now reports backend error details and validates that the response is actually a ZIP.
+- The importer now accepts multiple files, classifies likely report types, supports the supplied lead/team columns, preserves unmapped fields in `custom_data`, supports flexible dates/numbers, and exposes lead/site-visit/employee/source/status intelligence.
+
 ## Capability classification
 
 ### Implemented and verified locally
 
 - React/Vite production build and backend TypeScript build.
-- API/unit/integration tests: 9 files and 51 tests passed.
+- API/unit/integration tests: 9 files and 55 tests passed.
 - Authentication, workspace and role middleware behavior covered by the existing API tests.
 - Deterministic sales parsing, column suggestions, financial separation, filtering, grouping and quality inspection.
 - CSV/XLS/XLSX upload path in the frontend and backend, including multi-sheet spreadsheet parsing.
@@ -21,6 +40,9 @@
 - ChatGPT Go package generation workflow that creates downloadable structured packages and prompts for external ChatGPT Go use; no internal LLM chat clone was added.
 - Meeting Command Center, decisions and action-item accountability flows as implemented on the branch.
 - Report and export routes for supported CSV/XLSX and ZIP package outputs.
+- Meeting route registration, template route registration and ZIP response behavior are covered by integration tests.
+- Flexible lead dataset classification, regional date/number parsing and team/site-visit calculations are covered by unit tests.
+- Final frontend build measurement: 15.504 seconds, 17 assets, 569,022 bytes in `dist/assets`.
 
 ### Implemented but not fully verified
 
@@ -28,7 +50,7 @@
 - End-to-end Excel upload through a real authenticated browser session.
 - Meeting import/save flows against live data.
 - Permission-filtered export behavior against live workspace data.
-- Visual browser QA: a local Vite server was available, but the isolated browser connection timed out while opening the local URL. The rendered UI was therefore not claimed as browser-verified.
+- Local source browser QA: the local Vite URL rendered the login page in Edge, but authenticated AGM/meeting screens could not be exercised locally because no API/Supabase environment was configured. The deployed preview was inspected and confirmed to still be the older failing bundle.
 
 ### Partially implemented
 
@@ -36,10 +58,12 @@
 - Inventory availability and payment reconciliation depend on source fields that are not consistently present in imported sales reports; Nova does not infer them from booking rows.
 - Advanced trend and anomaly analysis remains deterministic reporting plus export preparation, not an autonomous external intelligence service.
 - Large-scale report aggregation remains bounded API-side loading rather than database-native aggregation/materialized views.
+- Dataset relationships beyond import-batch lineage are not inferred automatically; reliable IDs are required before cross-dataset joins are added.
 
 ### Blocked
 
 - Applying and verifying migrations against the live Supabase project requires its configured environment and credentials.
+- The repaired source has not been verified against the live Supabase database or after the hosting platform redeploys this branch.
 - `npm audit` could not reach the npm advisory service because `registry.npmjs.org` DNS resolution failed in the execution environment.
 - Browser screenshot/visual verification was blocked by the isolated local-browser connection timeout described above.
 
@@ -51,6 +75,7 @@
 - `backend/src/modules/reports/reports.routes.ts` — report queries restricted to usable rows and reduced projection.
 - `backend/src/utils/ttl-cache.ts` — bounded summary cache.
 - `backend/database/migrations/021_intelligence_exports.sql` — performance indexes for quality-aware import/report access.
+- `backend/database/migrations/022_flexible_intelligence_datasets.sql` — custom fields, source-file/classification metadata, dataset definitions and RLS policies.
 - `backend/src/modules/performance/sales-intelligence.test.ts` — invalid financial/date regression coverage.
 
 ## Run and review
@@ -64,8 +89,17 @@ npm run dev
 npm run dev:api
 ```
 
-Apply migrations through the repository's configured migration workflow before testing live import, reports, meetings or exports. Keep Supabase secret keys server-side and provide the required environment configuration locally.
+Apply migrations through the repository's configured migration workflow before testing live import, reports, meetings or exports:
+
+```powershell
+npm run migrate
+```
+
+The migration runner requires `DATABASE_URL` in `backend/.env`. Keep Supabase secret keys server-side and provide the required environment configuration locally.
 
 ## Git delivery status
 
-The final commit hash and push result are intentionally left to the delivery step after the working-tree diff has been reviewed and the intended files have been staged. They must not be inferred from the previous baseline commit.
+This report is updated as part of the repair commit. The final commit hash and push result are recorded below after the reviewed diff is delivered.
+
+- Commit: `771bd24dea595bbcf97d08e04ec02934a29a071b`
+- Push: pending final delivery to `origin feature/sales-intelligence-upgrade`

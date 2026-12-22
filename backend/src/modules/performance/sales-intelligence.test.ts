@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import XLSX from "xlsx";
-import { calculateSalesSummary, filterSalesRows, groupSalesRows, inspectSalesRows, parseCsv, parseSpreadsheet, suggestSalesColumnMappings } from "./sales-intelligence.js";
+import { calculateLeadIntelligence, calculateSalesSummary, classifyDataset, filterSalesRows, groupSalesRows, inspectSalesRows, parseCsv, parseFlexibleDate, parseFlexibleNumber, parseSpreadsheet, suggestSalesColumnMappings } from "./sales-intelligence.js";
 
 describe("sales intelligence import engine", () => {
   it("parses quoted CSV and maps business columns", () => {
@@ -63,5 +63,25 @@ describe("sales intelligence import engine", () => {
     expect(parsed.sheetNames).toEqual(["Jan", "Feb"]);
     const mappedRows = parsed.rows.map(row => ({ project_name: row.Project, booking_date: row["Booking Date"] }));
     expect(filterSalesRows(mappedRows, { from: "2026-02-01", to: "2026-02-28" }).map(row => row.project_name)).toEqual(["Other"]);
+  });
+
+  it("recognises flexible lead columns and regional number/date formats", () => {
+    const classification = classifyDataset(["Lead ID", "Caller Name", "Source", "Lead Date", "SV Date"]);
+    expect(classification[0]?.type).toBe("lead_report");
+    expect(parseFlexibleNumber("₹1,23,456")).toBe(123456);
+    expect(parseFlexibleNumber("(500)")).toBe(-500);
+    expect(Number.isFinite(parseFlexibleDate("31/01/2026"))).toBe(true);
+  });
+
+  it("calculates team lead and site-visit intelligence without inventing visits", () => {
+    const result = calculateLeadIntelligence([
+      { lead_id: "L1", caller_name: "Asha", lead_status: "Site visit completed", enquiry_date: "2026-01-01", site_visit_date: "2026-01-03" },
+      { lead_id: "L2", caller_name: "Asha", lead_status: "Pending", enquiry_date: "2026-01-02", site_visit_date: "" },
+      { lead_id: "L3", caller_name: "Bala", lead_status: "Converted", enquiry_date: "2026-01-02", site_visit_date: "2026-01-04" }
+    ]);
+    expect(result.totalLeads).toBe(3);
+    expect(result.siteVisits).toBe(2);
+    expect(result.byEmployee[0]).toMatchObject({ name: "Asha", leads: 2, siteVisits: 1, pending: 1 });
+    expect(result.byEmployee.find(item => item.name === "Bala")?.converted).toBe(1);
   });
 });

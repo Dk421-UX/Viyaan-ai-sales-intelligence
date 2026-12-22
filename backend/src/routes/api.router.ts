@@ -227,4 +227,8 @@ apiRouter.use("/performance", performanceRouter);
 apiRouter.use("/sales-intelligence", salesIntelligenceRouter);
 apiRouter.use("/customer-pulse", customerPulseRouter);
 apiRouter.use("/meetings", meetingsRouter);
+// Backward-compatible singular alias for older deployed frontend bundles.
+// The canonical path is /meetings; keeping the alias prevents a mixed frontend/API
+// deployment from presenting a misleading "route does not exist" error.
+apiRouter.use("/meeting", meetingsRouter);
 apiRouter.use("/reports", reportsRouter);
