@@ -11,9 +11,25 @@
 
 The deployed Vercel preview was inspected in a real browser during this pass. It still rendered the older bundle and reproduced the reported states: Meeting Command Center showed `The requested API route does not exist`, while AGM Sales Intelligence showed `No successful import`. This is evidence about that deployed preview, not evidence that the source branch is already deployed.
 
+### Excel preview API trace
+
+The checked-in frontend and backend now use this single request contract:
+
+- Method: `POST`
+- Frontend call: `apiRequest('/sales-intelligence/preview', { method: 'POST', body: formData })`
+- Production URL resolved from `.env.production`: `https://viyaan-ai-sales-intelligence-1.onrender.com/api/v1/sales-intelligence/preview`
+- Multipart fields: one or more files under `files` (the backend also accepts the legacy single-file field `file`); optional `mapping` is JSON text.
+- Authentication: `Authorization: Bearer <token>` and `x-workspace-id: <workspace-id>`. The browser supplies the multipart boundary; the client deliberately does not set `Content-Type` for `FormData`.
+- Backend registration: `app.use('/api/v1', apiRouter)` → `apiRouter.use('/sales-intelligence', salesIntelligenceRouter)` → `salesIntelligenceRouter.post('/preview', uploadReports, ...)`.
+- Expected response: `{ ok: true, data: { filename, fileCount, sheetName, totalRows, columns, mapping, classification, suggestedDatasetType, duplicateRows, quality, preview } }`.
+
+The deployed URL inspected in Edge was a Next.js application serving `/_next/static/...` chunks, while this repository builds a Vite application serving `dist/assets/...`. Its AGM page still contained the old `Preview workbook` UI, whereas the checked-in source contains the current `Check these files` flow. That artifact mismatch is the root cause of the deployed screenshot: the browser is not running the Vite build from this branch, so the source route repair cannot take effect at that URL until the Vercel project is pointed at this repository/branch and redeployed. No new deployment URL or environment variable was invented.
+
+The exact production request was independently probed against the configured Render host: `POST https://viyaan-ai-sales-intelligence-1.onrender.com/api/v1/sales-intelligence/preview` returned HTTP `404` with `{"ok":false,"error":{"code":"ROUTE_NOT_FOUND","message":"The requested API route does not exist"}}`. `/health` on the same host returned HTTP `200`, while `/api/v1/meetings` and `/api/v1/sales-intelligence/imports` also returned the same route-not-found response. This identifies the deployed backend as an older/different API artifact, not an authentication, file-format or frontend response-shape failure. The source-side route is now verified by an authenticated integration test using a real multi-sheet XLSX with duplicate, invalid, and custom-field data.
+
 ### Meeting root cause and repair
 
-- The source branch's canonical frontend path is `/meetings`, and the backend registers `apiRouter.use("/meetings", meetingsRouter)`. The current source did not have a missing canonical route; the deployed preview was running a mixed/stale application bundle or an older backend deployment.
+- The source branch's canonical frontend path is `/meetings`, and the backend registers `apiRouter.use("/meetings", meetingsRouter)`. The current source did not have a missing canonical route; direct production probes confirmed the deployed Render service was running an older/different API artifact with the API routes absent.
 - The meeting API had no explicit migration-state diagnosis, and an unapplied `020_meeting_intelligence.sql` could surface as an opaque unavailable/route-like failure from the UI.
 - The repair adds a backward-compatible `/meeting` alias for older frontend bundles, explicit migration-required responses, participant persistence, meeting retrieval/editing, preparation context, action creation/status updates and a complete review-confirm workflow.
 - The meeting UI now calls the registered routes, loads participants, schedules and edits meetings, creates accountable actions and surfaces backend errors rather than hiding them.
@@ -31,10 +47,10 @@ The deployed Vercel preview was inspected in a real browser during this pass. It
 ### Implemented and verified locally
 
 - React/Vite production build and backend TypeScript build.
-- API/unit/integration tests: 9 files and 55 tests passed.
+- API/unit/integration tests: 9 files and 56 tests passed, including an authenticated multipart request to `POST /api/v1/sales-intelligence/preview`.
 - Authentication, workspace and role middleware behavior covered by the existing API tests.
 - Deterministic sales parsing, column suggestions, financial separation, filtering, grouping and quality inspection.
-- CSV/XLS/XLSX upload path in the frontend and backend, including multi-sheet spreadsheet parsing.
+- CSV/XLS/XLSX upload path in the frontend and backend, including multi-sheet spreadsheet parsing. The route-level integration test uses a real XLSX with custom fields, an exact duplicate, an invalid date and a negative amount, and verifies the returned mapping and quality issues.
 - Quality-aware persistence logic: valid/warning rows contribute to metrics; invalid and duplicate rows are retained for review/audit and excluded from totals.
 - Unified AGM workspace shell, navigation hierarchy, role-specific Manager Operations workspace and responsive design-token system.
 - ChatGPT Go package generation workflow that creates downloadable structured packages and prompts for external ChatGPT Go use; no internal LLM chat clone was added.
@@ -47,10 +63,10 @@ The deployed Vercel preview was inspected in a real browser during this pass. It
 ### Implemented but not fully verified
 
 - Live Supabase persistence and RLS behavior: migrations and code are present, but this checkout did not have a configured live database verification session.
-- End-to-end Excel upload through a real authenticated browser session.
+- End-to-end Excel upload through a real authenticated browser session against the redeployed branch.
 - Meeting import/save flows against live data.
 - Permission-filtered export behavior against live workspace data.
-- Local source browser QA: the local Vite URL rendered the login page in Edge, but authenticated AGM/meeting screens could not be exercised locally because no API/Supabase environment was configured. The deployed preview was inspected and confirmed to still be the older failing bundle.
+- Local source browser QA: the local Vite URL rendered the login page in Edge, but authenticated AGM/meeting screens could not be exercised locally because no API/Supabase environment was configured. The deployed preview was inspected and confirmed to still be the older failing Next.js bundle; Preview workbook was not claimed as live-fixed.
 
 ### Partially implemented
 
@@ -77,6 +93,7 @@ The deployed Vercel preview was inspected in a real browser during this pass. It
 - `backend/database/migrations/021_intelligence_exports.sql` — performance indexes for quality-aware import/report access.
 - `backend/database/migrations/022_flexible_intelligence_datasets.sql` — custom fields, source-file/classification metadata, dataset definitions and RLS policies.
 - `backend/src/modules/performance/sales-intelligence.test.ts` — invalid financial/date regression coverage.
+- `backend/src/integration.test.ts` — authenticated route-level XLSX preview verification.
 
 ## Run and review
 
@@ -101,5 +118,5 @@ The migration runner requires `DATABASE_URL` in `backend/.env`. Keep Supabase se
 
 This report is updated as part of the repair commit. The final commit hash and push result are recorded below after the reviewed diff is delivered.
 
-- Implementation commit: `51959ab60b760c46f337d469237c4bcd07fd7884`
-- Push: confirmed after final delivery to `origin feature/sales-intelligence-upgrade`
+- Implementation commit: pending the verified routing-repair commit.
+- Push: pending the verified routing-repair commit to `origin feature/sales-intelligence-upgrade`.

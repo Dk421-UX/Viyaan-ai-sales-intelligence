@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeAll } from "vitest";
 import request from "supertest";
+import XLSX from "xlsx";
 
 // Mock Supabase client exports
 vi.mock("./config/supabase.js", () => {
@@ -118,6 +119,51 @@ describe("Viyaan AI Integration Endpoints", () => {
       .set("Authorization", "Bearer valid-token")
       .set("x-workspace-id", "00000000-0000-0000-0000-000000000000");
     expect(templateResponse.status).toBe(200);
+  });
+
+  it("previews a real multi-sheet XLSX through the canonical Excel route", async () => {
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ["Lead ID", "Caller Name", "Source", "Lead Date", "SV Date", "Booking Amount", "Unknown Field"],
+      ["L-001", "Asha", "Website", "31/01/2026", "02/02/2026", "₹1,23,456", "preserve me"],
+      ["L-001", "Asha", "Website", "31/01/2026", "02/02/2026", "₹1,23,456", "preserve me"],
+      ["L-002", "Bala", "Referral", "not-a-date", "", "-500", "needs review"]
+    ]), "Leads");
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ["Lead ID", "Caller Name", "Source"],
+      ["L-003", "Cathy", "Walk-in"]
+    ]), "Follow-ups");
+
+    const response = await request(app)
+      .post("/api/v1/sales-intelligence/preview")
+      .set("Authorization", "Bearer valid-token")
+      .set("x-workspace-id", "00000000-0000-0000-0000-000000000000")
+      .attach("files", XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }), {
+        filename: "team-leads.xlsx",
+        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ ok: true });
+    expect(response.body.data).toMatchObject({
+      filename: "team-leads.xlsx",
+      fileCount: 1,
+      totalRows: 4,
+      duplicateRows: 1,
+      suggestedDatasetType: "lead_report"
+    });
+    expect(response.body.data.sheetName).toContain("team-leads.xlsx / Leads");
+    expect(response.body.data.sheetName).toContain("team-leads.xlsx / Follow-ups");
+    expect(response.body.data.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ header: "Lead ID", suggestion: "lead_id" }),
+      expect.objectContaining({ header: "Unknown Field", suggestion: null })
+    ]));
+    expect(response.body.data.mapping["Unknown Field"]).toBeUndefined();
+    expect(response.body.data.quality).toMatchObject({ invalidRows: 1 });
+    expect(response.body.data.quality.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: "enquiry_date", severity: "invalid" }),
+      expect.objectContaining({ field: "booking_value", severity: "invalid" })
+    ]));
   });
 
   it("generates an intelligence ZIP through the registered export route", async () => {
