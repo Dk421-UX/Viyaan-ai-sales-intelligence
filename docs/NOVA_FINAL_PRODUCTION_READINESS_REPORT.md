@@ -101,5 +101,5 @@ The migration runner requires `DATABASE_URL` in `backend/.env`. Keep Supabase se
 
 This report is updated as part of the repair commit. The final commit hash and push result are recorded below after the reviewed diff is delivered.
 
-- Commit: `771bd24dea595bbcf97d08e04ec02934a29a071b`
-- Push: pending final delivery to `origin feature/sales-intelligence-upgrade`
+- Implementation commit: `51959ab60b760c46f337d469237c4bcd07fd7884`
+- Push: confirmed after final delivery to `origin feature/sales-intelligence-upgrade`
