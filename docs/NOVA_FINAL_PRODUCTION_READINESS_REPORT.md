@@ -118,5 +118,5 @@ The migration runner requires `DATABASE_URL` in `backend/.env`. Keep Supabase se
 
 This report is updated as part of the repair commit. The final commit hash and push result are recorded below after the reviewed diff is delivered.
 
-- Implementation commit: pending the verified routing-repair commit.
-- Push: pending the verified routing-repair commit to `origin feature/sales-intelligence-upgrade`.
+- Implementation commit: `87d282e238fb94f4c4fc5e0ad5fe2aaf86439185` (`fix: resolve deployed Excel intelligence API routing`).
+- Push: confirmed to `origin feature/sales-intelligence-upgrade`. The configured Render endpoint was re-probed after the push and still returned the pre-deployment 404, so hosting redeployment/source binding remains an external operational blocker.
