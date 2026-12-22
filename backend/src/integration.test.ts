@@ -166,6 +166,27 @@ describe("Viyaan AI Integration Endpoints", () => {
     ]));
   });
 
+  it.each([
+    ["CSV", "team-leads.csv", "text/csv", Buffer.from("Lead ID,Source\nL-010,Website\n")],
+    ["XLS", "team-leads.xls", "application/vnd.ms-excel", (() => {
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([["Lead ID", "Source"], ["L-011", "Referral"]]), "Leads");
+      return XLSX.write(workbook, { type: "buffer", bookType: "xls" });
+    })()]
+  ])("previews a real %s upload through the same route", async (_format, filename, contentType, buffer) => {
+    const response = await request(app)
+      .post("/api/v1/sales-intelligence/preview")
+      .set("Authorization", "Bearer valid-token")
+      .set("x-workspace-id", "00000000-0000-0000-0000-000000000000")
+      .attach("files", buffer, { filename, contentType });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({ filename, fileCount: 1, totalRows: 1, suggestedDatasetType: "lead_report" });
+    expect(response.body.data.columns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ header: "Lead ID", suggestion: "lead_id" })
+    ]));
+  });
+
   it("generates an intelligence ZIP through the registered export route", async () => {
     const response = await request(app)
       .get("/api/v1/reports/export/agm-executive")
